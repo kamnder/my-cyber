@@ -8,13 +8,14 @@ import {
   Plus, Search, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal,
   Users, Wallet, Wrench, X
 } from "lucide-react";
-import type { User } from "@supabase/supabase-js";
-import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
+import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { getFirebaseServices } from "@/lib/firebase";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
 type DeviceType = "PS5" | "PS4" | "PC";
 type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number };
-type DbDevice = { id: string; name: string; device_type: DeviceType; status: "available" | "running" | "maintenance"; hourly_rate_piasters: number | null };
+type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "available" | "running" | "maintenance"; hourlyRatePiasters: number | null };
 
 const navItems = [
   { label: "لوحة التحكم", icon: LayoutDashboard, active: true },
@@ -34,7 +35,7 @@ const statusToDb: Record<DeviceStatus, DbDevice["status"]> = {
 };
 
 export default function Home() {
-  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const { auth, db } = useMemo(() => getFirebaseServices(), []);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -53,39 +54,46 @@ export default function Home() {
   const [notice, setNotice] = useState("");
 
   const loadWorkspace = useCallback(async () => {
-    if (!supabase) return;
-    const { data: shopData, error: shopError } = await supabase
-      .from("shops").select("id,name").order("created_at", { ascending: true }).limit(1).maybeSingle();
-    if (shopError) { setNotice("تعذر تحميل بيانات المحل: " + shopError.message); return; }
-    if (!shopData) { setShop(null); setDevices([]); return; }
-    setShop(shopData);
-    const { data, error } = await supabase.from("devices")
-      .select("id,name,device_type,status,hourly_rate_piasters")
-      .eq("shop_id", shopData.id).order("created_at", { ascending: true });
-    if (error) { setNotice("تعذر تحميل الأجهزة: " + error.message); return; }
-    setDevices(((data ?? []) as DbDevice[]).map(d => ({
-      id: d.id, name: d.name, type: d.device_type, status: statusToArabic[d.status],
-      rate: Number(d.hourly_rate_piasters ?? 0) / 100
-    })));
-  }, [supabase]);
+    const uid = auth?.currentUser?.uid;
+    if (!db || !uid) return;
+    try {
+      const [ownedSnapshot, membershipSnapshot] = await Promise.all([
+        getDocs(query(collection(db, "shops"), where("ownerId", "==", uid))),
+        getDocs(collection(db, "users", uid, "shopMemberships"))
+      ]);
+      const owned = ownedSnapshot.docs.map(item => ({ id: item.id, ...(item.data() as { name: string }) }));
+      const memberShops = await Promise.all(membershipSnapshot.docs.map(async membership => {
+        const shopSnapshot = await getDoc(doc(db, "shops", membership.id));
+        return shopSnapshot.exists() ? { id: shopSnapshot.id, ...(shopSnapshot.data() as { name: string }) } : null;
+      }));
+      const availableShops = [...owned, ...memberShops.filter((item): item is {id:string;name:string} => item !== null)];
+      const uniqueShops = Array.from(new Map(availableShops.map(item => [item.id, item])).values());
+      const shopData = uniqueShops[0];
+      if (!shopData) { setShop(null); setDevices([]); return; }
+      setShop({ id: shopData.id, name: shopData.name });
+      const deviceSnapshot = await getDocs(collection(db, "shops", shopData.id, "devices"));
+      setDevices(deviceSnapshot.docs.map(item => {
+        const d = item.data() as DbDevice;
+        return {
+          id: item.id, name: d.name, type: d.deviceType, status: statusToArabic[d.status],
+          rate: Number(d.hourlyRatePiasters ?? 0) / 100
+        };
+      }));
+    } catch (error) {
+      setNotice("تعذر تحميل بيانات المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    }
+  }, [auth, db]);
 
   useEffect(() => {
-    if (!supabase) { setAuthLoading(false); return; }
-    let mounted = true;
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!mounted) return;
-      if (error) setNotice(error.message);
-      setUser(data.session?.user ?? null);
+    if (!auth || !db) { setAuthLoading(false); return; }
+    const unsubscribe = onAuthStateChanged(auth, currentUser => {
+      setUser(currentUser);
       setAuthLoading(false);
-      if (data.session?.user) void loadWorkspace();
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) window.setTimeout(() => { void loadWorkspace(); }, 0);
+      if (currentUser) void loadWorkspace();
       else { setShop(null); setDevices([]); }
     });
-    return () => { mounted = false; listener.subscription.unsubscribe(); };
-  }, [supabase, loadWorkspace]);
+    return unsubscribe;
+  }, [auth, db, loadWorkspace]);
 
   const filtered = useMemo(() => devices.filter(d => d.name.toLowerCase().includes(query.toLowerCase())), [devices, query]);
   const activeCount = devices.filter(d => d.status === "يعمل الآن").length;
@@ -93,68 +101,76 @@ export default function Home() {
 
   async function handleAuth(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!supabase) return;
+    if (!auth) return;
     setBusy(true); setNotice("");
-    const result = authMode === "signup"
-      ? await supabase.auth.signUp({ email: email.trim(), password })
-      : await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setBusy(false);
-    if (result.error) { setNotice(result.error.message); return; }
-    if (authMode === "signup" && !result.data.session) {
-      setNotice("تم إنشاء الحساب. افتح بريدك الإلكتروني وأكّد التسجيل، ثم ارجع لتسجيل الدخول.");
-    } else setNotice("تم تسجيل الدخول بنجاح.");
+    try {
+      if (authMode === "signup") await createUserWithEmailAndPassword(auth, email.trim(), password);
+      else await signInWithEmailAndPassword(auth, email.trim(), password);
+      setNotice(authMode === "signup" ? "تم إنشاء الحساب وتسجيل الدخول بنجاح." : "تم تسجيل الدخول بنجاح.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "تعذر إتمام تسجيل الدخول.");
+    } finally { setBusy(false); }
   }
 
   async function createShop(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!supabase || !user || !shopName.trim()) return;
+    if (!db || !user || !shopName.trim()) return;
     setBusy(true); setNotice("");
-    const { data, error } = await supabase.from("shops")
-      .insert({ name: shopName.trim(), owner_id: user.id, currency_code: "EGP", timezone: "Africa/Cairo", pricing_mode: "custom" })
-      .select("id,name").single();
-    if (error || !data) { setBusy(false); setNotice(error?.message ?? "تعذر إنشاء المحل."); return; }
-    const { error: memberError } = await supabase.from("shop_members")
-      .insert({ shop_id: data.id, user_id: user.id, role: "owner" });
-    setBusy(false);
-    if (memberError) { setNotice("تم إنشاء المحل لكن تعذر تسجيل عضوية المالك: " + memberError.message); return; }
-    setShop(data); setShopName(""); setNotice("تم إنشاء المحل بنجاح.");
-    await loadWorkspace();
+    try {
+      const created = await addDoc(collection(db, "shops"), {
+        name: shopName.trim(), ownerId: user.uid, currencyCode: "EGP",
+        timezone: "Africa/Cairo", pricingMode: "custom", createdAt: serverTimestamp()
+      });
+      await setDoc(doc(db, "shops", created.id, "members", user.uid), {
+        userId: user.uid, role: "owner", createdAt: serverTimestamp()
+      });
+      await setDoc(doc(db, "users", user.uid, "shopMemberships", created.id), {
+        shopId: created.id, role: "owner", createdAt: serverTimestamp()
+      });
+      setShop({ id: created.id, name: shopName.trim() }); setShopName("");
+      setNotice("تم إنشاء المحل بنجاح."); await loadWorkspace();
+    } catch (error) {
+      setNotice("تعذر إنشاء المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setBusy(false); }
   }
 
   async function addDevice(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const rate = Number(newRate);
-    if (!supabase || !shop || !newName.trim() || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) return;
+    if (!db || !shop || !newName.trim() || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) return;
     setBusy(true); setNotice("");
-    const { error } = await supabase.from("devices").insert({
-      shop_id: shop.id, name: newName.trim(), device_type: newType,
-      status: "available", hourly_rate_piasters: Math.round(rate * 100)
-    });
-    setBusy(false);
-    if (error) { setNotice("تعذرت إضافة الجهاز: " + error.message); return; }
-    setNewName(""); setNewRate("50"); setShowAdd(false);
-    setNotice("تم حفظ الجهاز في قاعدة البيانات.");
-    await loadWorkspace();
+    try {
+      await addDoc(collection(db, "shops", shop.id, "devices"), {
+        name: newName.trim(), deviceType: newType, status: "available",
+        hourlyRatePiasters: Math.round(rate * 100), createdAt: serverTimestamp()
+      });
+      setNewName(""); setNewRate("50"); setShowAdd(false);
+      setNotice("تم حفظ الجهاز في قاعدة بيانات Firebase."); await loadWorkspace();
+    } catch (error) {
+      setNotice("تعذرت إضافة الجهاز: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setBusy(false); }
   }
 
   async function toggleStatus(device: Device) {
-    if (!supabase) return;
+    if (!db || !shop) return;
     const next: DeviceStatus = device.status === "متاح" ? "يعمل الآن" : device.status === "يعمل الآن" ? "متاح" : "صيانة";
     setBusy(true); setNotice("");
-    const { error } = await supabase.from("devices").update({ status: statusToDb[next] }).eq("id", device.id);
-    setBusy(false);
-    if (error) { setNotice("تعذر تحديث الحالة: " + error.message); return; }
-    setDevices(current => current.map(d => d.id === device.id ? { ...d, status: next } : d));
+    try {
+      await updateDoc(doc(db, "shops", shop.id, "devices", device.id), { status: statusToDb[next] });
+      setDevices(current => current.map(d => d.id === device.id ? { ...d, status: next } : d));
+    } catch (error) {
+      setNotice("تعذر تحديث الحالة: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setBusy(false); }
   }
 
   async function signOut() {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) setNotice(error.message);
+    if (!auth) return;
+    try { await firebaseSignOut(auth); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "تعذر تسجيل الخروج."); }
   }
 
   if (authLoading) return <main className="gate-screen"><div className="gate-card">جارٍ الاتصال الآمن...</div></main>;
-  if (!supabase) return <main className="gate-screen"><div className="gate-card"><h1>MY CYBER</h1><p>أضف إعدادات Supabase في متغيرات البيئة لتشغيل تسجيل الدخول.</p><code>NEXT_PUBLIC_SUPABASE_URL</code><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code></div></main>;
+  if (!auth || !db) return <main className="gate-screen"><div className="gate-card"><h1>MY CYBER</h1><p>تعذر تهيئة Firebase. راجع إعدادات تطبيق الويب.</p></div></main>;
   if (!user) return <main className="gate-screen"><form className="gate-card" onSubmit={handleAuth}>
     <div className="brand-mark gate-mark"><Gamepad2 size={25}/></div><h1>MY CYBER</h1><p>{authMode === "login" ? "سجّل الدخول لإدارة مركز الألعاب." : "أنشئ حساباً جديداً لبدء إدارة محلك."}</p>
     {notice && <div className="notice"><AlertCircle size={16}/>{notice}</div>}
