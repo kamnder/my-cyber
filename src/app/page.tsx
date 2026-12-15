@@ -9,7 +9,7 @@ import {
   Users, Wallet, Wrench, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
@@ -58,7 +58,7 @@ export default function Home() {
     if (!db || !uid) return;
     try {
       const [ownedSnapshot, membershipSnapshot] = await Promise.all([
-        getDocs(query(collection(db, "shops"), where("ownerId", "==", uid))),
+        getDocs(firestoreQuery(collection(db, "shops"), where("ownerId", "==", uid))),
         getDocs(collection(db, "users", uid, "shopMemberships"))
       ]);
       const owned = ownedSnapshot.docs.map(item => ({ id: item.id, ...(item.data() as { name: string }) }));
