@@ -220,7 +220,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       <div className="operation-card">
         <h3><Printer size={17}/> سجل المعاملات</h3>
         <p className="muted-copy">آخر 90 يوماً — {ledger.length} حركة محفوظة</p>
-        <button type="button" className="secondary-btn" onClick={() => window.print()}><Printer size={15}/> طباعة كشف الحساب</button>
+        <button type="button" className="secondary-btn" onClick={() => { setLastInvoice(null); window.setTimeout(() => window.print(), 80); }}><Printer size={15}/> طباعة كشف الحساب</button>
       </div>
     </div>
     <div className="ledger-list">{ledger.slice(0, 30).map(item => <div className="ledger-row" key={item.id}><span>{item.note || item.kind}</span><small>{new Date(item.occurredAt).toLocaleString("ar-EG")}</small><b className={item.kind === "expense" ? "negative-amount" : ""}>{item.kind === "expense" ? "−" : "+"}{formatEgp(item.amountPiasters)}</b></div>)}</div>
