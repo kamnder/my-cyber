@@ -213,8 +213,13 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       alarmed.current.delete(session.id);
       const duration = formatDuration(Math.max(0, now - session.startedAt));
       setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
-      setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.`);
-      await Promise.all([refresh(true), onRefresh()]);
+      if (navigator.onLine) {
+        setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.`);
+        await Promise.all([refresh(true), onRefresh()]);
+      } else {
+        setMessage(`انتهت الجلسة. الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.`);
+        void onRefresh();
+      }
       window.setTimeout(() => window.print(), 350);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر إنهاء الجلسة. تحقق من صلاحيات قاعدة البيانات."); }
     finally { setBusy(false); }
@@ -226,13 +231,24 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     if (!Number.isSafeInteger(amount) || amount <= 0 || !expenseTitle.trim()) { setMessage("أدخل بيان المصروف ومبلغاً صحيحاً أكبر من صفر."); return; }
     setBusy(true);
     try {
-      await addDoc(ledgerPath, {
+      const occurredAt = Date.now();
+      const expenseData = {
         shopId, kind: "expense", amountPiasters: amount, note: expenseTitle.trim(),
-        occurredAt: Date.now(), createdBy: userId, createdAt: serverTimestamp()
-      });
+        occurredAt, createdBy: userId, createdAt: serverTimestamp()
+      };
+      if (!navigator.onLine) {
+        const expenseRef = doc(ledgerPath);
+        const batch = writeBatch(db);
+        batch.set(expenseRef, expenseData);
+        void batch.commit().catch(error => setMessage("تعذرت مزامنة المصروف: " + (error instanceof Error ? error.message : "خطأ")));
+        setLedger(current => [{ id: expenseRef.id, ...expenseData, createdAt: occurredAt } as LedgerView, ...current]);
+        setMessage("تم حفظ المصروف محلياً، وسيُزامن عند عودة الإنترنت.");
+      } else {
+        await addDoc(ledgerPath, expenseData);
+        setMessage("تم تسجيل المصروف في قاعدة البيانات.");
+        await refresh(true);
+      }
       setExpenseTitle(""); setExpenseAmount("");
-      setMessage("تم تسجيل المصروف في قاعدة البيانات.");
-      await refresh(true);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر حفظ المصروف. تحقق من قواعد Firestore."); }
     finally { setBusy(false); }
   }
