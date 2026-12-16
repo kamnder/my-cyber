@@ -39,7 +39,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   const ledgerPath = useMemo(() => collection(db, "shops", shopId, "transactions"), [db, shopId]);
 
   const refresh = useCallback(async (forceRemote = false) => {
-    const cacheKey = \`workspace:\${shopId}\`;
+    const cacheKey = `workspace:${shopId}`;
     try {
       const cached = await readCachedSnapshot<{sessions: SessionRecord[]; ledger: LedgerView[]}>(cacheKey);
       if (cached) {
@@ -70,8 +70,8 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       if (getSessionRemainingMs(session, tick) === 0 && !alarmed.current.has(session.id)) {
         alarmed.current.add(session.id);
         const played = playSessionAlarm();
-        setMessage(played ? \`انتهى وقت جلسة \${session.deviceName}. يمكنك تمديدها أو إنهاؤها.\` : \`انتهى وقت جلسة \${session.deviceName}. فعّل الصوت من زر بدء الجلسة في المرة القادمة.\`);
-        if ("Notification" in window && Notification.permission === "granted") new Notification("انتهى وقت الجلسة", { body: \`انتهى الوقت المحدد للجهاز \${session.deviceName}\` });
+        setMessage(played ? `انتهى وقت جلسة ${session.deviceName}. يمكنك تمديدها أو إنهاؤها.` : `انتهى وقت جلسة ${session.deviceName}. فعّل الصوت من زر بدء الجلسة في المرة القادمة.`);
+        if ("Notification" in window && Notification.permission === "granted") new Notification("انتهى وقت الجلسة", { body: `انتهى الوقت المحدد للجهاز ${session.deviceName}` });
       }
     });
   }, [sessions, tick]);
@@ -147,13 +147,13 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         transaction.update(deviceRef, { status: "available" });
         transaction.set(transactionRef, {
           shopId, kind: "session_income", amountPiasters: amount, customerId: null, customerName: null,
-          sessionId: session.id, note: \`جلسة \${session.deviceName}\`, occurredAt: now, createdBy: userId, createdAt: serverTimestamp()
+          sessionId: session.id, note: `جلسة ${session.deviceName}`, occurredAt: now, createdBy: userId, createdAt: serverTimestamp()
         });
       });
       alarmed.current.delete(session.id);
       const duration = formatDuration(Math.max(0, now - session.startedAt));
       setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
-      setMessage(\`انتهت الجلسة. قيمة الفاتورة: \${formatEgp(amount)} وتم حفظ الحركة.\`);
+      setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.`);
       await Promise.all([refresh(true), onRefresh()]);
       window.setTimeout(() => window.print(), 350);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر إنهاء الجلسة. تحقق من صلاحيات قاعدة البيانات."); }
