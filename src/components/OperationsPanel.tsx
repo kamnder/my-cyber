@@ -39,7 +39,7 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
   const ledgerPath = useMemo(() => collection(db, "shops", shopId, "transactions"), [db, shopId]);
   const customersPath = useMemo(() => collection(db, "shops", shopId, "customers"), [db, shopId]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceRemote = false) => {
     const cacheKey = `workspace:${shopId}`;
     try {
       const cached = await readCachedSnapshot<{sessions: SessionRecord[]; ledger: LedgerView[]; customers: Customer[]}>(cacheKey);
@@ -47,6 +47,7 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
         setSessions(cached.sessions);
         setLedger(cached.ledger);
         setCustomers(cached.customers);
+        if (!forceRemote) return;
       }
     } catch { /* IndexedDB may be unavailable; continue with the cloud source. */ }
     const [sessionSnap, ledgerSnap, customerSnap] = await Promise.all([
@@ -126,7 +127,7 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
       });
       setSelectedDevice(""); setCustomerId("");
       setMessage("بدأت الجلسة وتم حفظ وقت البداية والسعر.");
-      await Promise.all([refresh(), onRefresh()]);
+      await Promise.all([refresh(true), onRefresh()]);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر بدء الجلسة."); }
     finally { setBusy(false); }
   }
@@ -160,7 +161,7 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
     finally { setBusy(false); }
   }
 
-  async function createCustomer(event: React.FormEvent) {
+  async function createCustomer(event: FormEvent) {
     event.preventDefault();
     if (customerName.trim().length < 2) return;
     setBusy(true);
@@ -168,13 +169,13 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
       const created = await addDoc(customersPath, { name: customerName.trim(), phone: customerPhone.trim(), createdAt: Date.now(), createdBy: userId });
       setCustomerName(""); setCustomerPhone("");
       setMessage("تم إنشاء حساب العميل.");
-      await refresh();
+      await refresh(true);
       setCustomerId(created.id);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر إضافة العميل."); }
     finally { setBusy(false); }
   }
 
-  async function addLedgerEntry(kind: "expense" | "customer_payment", event: React.FormEvent) {
+  async function addLedgerEntry(kind: "expense" | "customer_payment", event: FormEvent) {
     event.preventDefault();
     const amount = moneyInput(kind === "expense" ? expenseAmount : paymentAmount);
     if (!Number.isSafeInteger(amount) || amount <= 0) { setMessage("أدخل مبلغاً صحيحاً أكبر من صفر."); return; }
