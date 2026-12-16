@@ -76,11 +76,18 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
 
   const customerBalances = useMemo(() => {
     const balances = new Map<string, number>();
-    customers.forEach(customer => balances.set(customer.id, Number(customer.balancePiasters ?? 0)));
+    const hasStoredBalance = new Set<string>();
+    customers.forEach(customer => {
+      if (typeof customer.balancePiasters === "number") {
+        balances.set(customer.id, customer.balancePiasters);
+        hasStoredBalance.add(customer.id);
+      }
+    });
     ledger.forEach(item => {
-      if (!item.customerId || balances.has(item.customerId)) return;
-      if (item.kind === "customer_charge") balances.set(item.customerId, item.amountPiasters);
-      else if (item.kind === "customer_payment") balances.set(item.customerId, -item.amountPiasters);
+      if (!item.customerId || hasStoredBalance.has(item.customerId)) return;
+      const current = balances.get(item.customerId) ?? 0;
+      if (item.kind === "customer_charge") balances.set(item.customerId, current + item.amountPiasters);
+      else if (item.kind === "customer_payment") balances.set(item.customerId, current - item.amountPiasters);
     });
     return balances;
   }, [customers, ledger]);
