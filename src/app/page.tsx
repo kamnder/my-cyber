@@ -6,7 +6,7 @@ import {
   Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown,
   Clock3, Gamepad2, LayoutDashboard, LogOut, Menu, Monitor, MoreHorizontal,
   Plus, Search, ShieldCheck, SlidersHorizontal,
-  Users, Wallet, X
+  Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
 import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
@@ -21,8 +21,9 @@ type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "ava
 const navItems = [
   { label: "لوحة التحكم", icon: LayoutDashboard, target: "dashboard", active: true },
   { label: "الأجهزة والجلسات", icon: Gamepad2, target: "devices" },
-  { label: "العملاء والحسابات", icon: Users, target: "operations" },
-  { label: "الفواتير والمدفوعات", icon: Wallet, target: "operations" }
+  { label: "حسابات المحل", icon: Wallet, target: "operations" },
+  { label: "الفواتير والسجل", icon: Activity, target: "operations" },
+  { label: "بيانات المحل", icon: SlidersHorizontal, target: "shop-settings" }
 ];
 
 const statusToArabic: Record<DbDevice["status"], DeviceStatus> = {
@@ -36,8 +37,11 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [shop, setShop] = useState<{id:string;name:string} | null>(null);
+  const [shop, setShop] = useState<{id:string;name:string;ownerId?:string;logoDataUrl?:string|null} | null>(null);
   const [shopName, setShopName] = useState("");
+  const [editShopName, setEditShopName] = useState("");
+  const [shopLogo, setShopLogo] = useState<string | null>(null);
+  const [preferredDevice, setPreferredDevice] = useState("");
   const [devices, setDevices] = useState<Device[]>([]);
   const [query, setQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
@@ -55,16 +59,18 @@ export default function Home() {
         getDocs(firestoreQuery(collection(db, "shops"), where("ownerId", "==", uid))),
         getDocs(collection(db, "users", uid, "shopMemberships"))
       ]);
-      const owned = ownedSnapshot.docs.map(item => ({ id: item.id, ...(item.data() as { name: string }) }));
+      const owned = ownedSnapshot.docs.map(item => ({ id: item.id, ...(item.data() as { name: string; ownerId?: string; logoDataUrl?: string | null }) }));
       const memberShops = await Promise.all(membershipSnapshot.docs.map(async membership => {
         const shopSnapshot = await getDoc(doc(db, "shops", membership.id));
-        return shopSnapshot.exists() ? { id: shopSnapshot.id, ...(shopSnapshot.data() as { name: string }) } : null;
+        return shopSnapshot.exists() ? { id: shopSnapshot.id, ...(shopSnapshot.data() as { name: string; ownerId?: string; logoDataUrl?: string | null }) } : null;
       }));
-      const availableShops = [...owned, ...memberShops.filter((item): item is {id:string;name:string} => item !== null)];
+      const availableShops = [...owned, ...memberShops.filter((item): item is {id:string;name:string;ownerId?:string;logoDataUrl?:string|null} => item !== null)];
       const uniqueShops = Array.from(new Map(availableShops.map(item => [item.id, item])).values());
       const shopData = uniqueShops[0];
       if (!shopData) { setShop(null); setDevices([]); return; }
-      setShop({ id: shopData.id, name: shopData.name });
+      setShop({ id: shopData.id, name: shopData.name, ownerId: shopData.ownerId, logoDataUrl: shopData.logoDataUrl ?? null });
+      setEditShopName(shopData.name);
+      setShopLogo(shopData.logoDataUrl ?? null);
       const deviceSnapshot = await getDocs(collection(db, "shops", shopData.id, "devices"));
       setDevices(deviceSnapshot.docs.map(item => {
         const d = item.data() as DbDevice;
@@ -121,7 +127,7 @@ export default function Home() {
       await setDoc(doc(db, "users", user.uid, "shopMemberships", created.id), {
         shopId: created.id, role: "owner", createdAt: serverTimestamp()
       });
-      setShop({ id: created.id, name: shopName.trim() }); setShopName("");
+      setShop({ id: created.id, name: shopName.trim(), ownerId: user.uid, logoDataUrl: null }); setEditShopName(shopName.trim()); setShopLogo(null); setShopName("");
       setNotice("تم إنشاء المحل بنجاح."); await loadWorkspace();
     } catch (error) {
       setNotice("تعذر إنشاء المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
@@ -143,6 +149,50 @@ export default function Home() {
     } catch (error) {
       setNotice("تعذرت إضافة الجهاز: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
     } finally { setBusy(false); }
+  }
+
+  async function saveShopProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!db || !shop || shop.ownerId !== user?.uid || editShopName.trim().length < 2) {
+      setNotice("تعديل بيانات المحل متاح لصاحب المحل فقط، ويجب إدخال اسم صحيح.");
+      return;
+    }
+    setBusy(true); setNotice("");
+    try {
+      await setDoc(doc(db, "shops", shop.id), {
+        name: editShopName.trim(), logoDataUrl: shopLogo, updatedAt: serverTimestamp()
+      }, { merge: true });
+      setNotice("تم حفظ اسم المحل وصورته في قاعدة البيانات.");
+      await loadWorkspace();
+    } catch (error) {
+      setNotice("تعذر حفظ بيانات المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setBusy(false); }
+  }
+
+  function handleShopLogo(file?: File) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setNotice("اختر ملف صورة صالحاً."); return; }
+    if (file.size > 8 * 1024 * 1024) { setNotice("حجم الصورة كبير. اختر صورة أقل من 8 ميجابايت."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 480 / Math.max(image.width, image.height));
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) { setNotice("تعذر تجهيز الصورة."); return; }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL("image/jpeg", 0.72);
+        if (data.length > 700000) { setNotice("الصورة الناتجة كبيرة. اختر صورة أبسط أو أصغر."); return; }
+        setShopLogo(data); setNotice("تم تجهيز صورة المحل. اضغط حفظ البيانات لتثبيتها.");
+      };
+      image.onerror = () => setNotice("تعذر قراءة الصورة.");
+      image.src = String(reader.result);
+    };
+    reader.onerror = () => setNotice("تعذر تحميل الصورة.");
+    reader.readAsDataURL(file);
   }
 
   async function signOut() {
@@ -193,10 +243,11 @@ export default function Home() {
           <section className="panel devices-panel" id="devices">
             <div className="panel-heading"><div><h2>الأجهزة</h2><p>حالة جميع الأجهزة المسجلة في محلك</p></div><button className="secondary-btn" onClick={() => setShowAdd(true)}><SlidersHorizontal size={16}/> إضافة / إدارة الأجهزة</button></div>
             <div className="toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم الجهاز..."/></div><span className="device-total">{filtered.length} جهاز</span></div>
-            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => document.getElementById("operations")?.scrollIntoView({behavior:"smooth"})}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div><div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => document.getElementById("operations")?.scrollIntoView({behavior:"smooth"})}>فتح المؤقّت</button></div></article>)}</div>
+            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => document.getElementById("operations")?.scrollIntoView({behavior:"smooth"})}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div><div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
           </section>
-          <OperationsPanel db={db} shopId={shop.id} userId={user.uid} devices={devices} onRefresh={loadWorkspace}/>
+          <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
+          <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
           <div className="panel mini-panel"><div className="panel-heading"><div><h2>حالة النظام</h2><p>البيانات التشغيلية تُحمّل من قاعدة Firestore عند فتح لوحة الحسابات.</p></div><ShieldCheck size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted">ملاحظة: لا تعمل الجلسات دون نشر قواعد Firestore الخاصة بها.</div></div>
           <footer>MY CYBER <span>•</span> الإصدار 0.2 <span>•</span> جميع المبالغ بالجنيه المصري</footer>
         </div>
