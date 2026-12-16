@@ -11,6 +11,7 @@ import {
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
 import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
+import OperationsPanel from "@/components/OperationsPanel";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
 type DeviceType = "PS5" | "PS4" | "PC";
@@ -214,6 +215,7 @@ export default function Home() {
             <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`تغيير حالة ${device.name}`} disabled={busy} onClick={() => void toggleStatus(device)}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div><div className="device-footer"><Status status={device.status}/><button className="text-action" disabled={busy} onClick={() => void toggleStatus(device)}>{device.status === "متاح" ? "بدء تجريبي" : "تغيير الحالة"}</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
           </section>
+          <OperationsPanel db={db} shopId={shop.id} userId={user.uid} devices={devices} onRefresh={loadWorkspace}/>
           <div className="bottom-grid"><section className="panel mini-panel"><div className="panel-heading"><div><h2>الجلسات الحالية</h2><p>متابعة الأجهزة قيد الاستخدام</p></div><Clock3 size={19}/></div><div className="empty-state compact">سيظهر هنا وقت بداية كل جلسة ومدتها وتكلفتها بعد تفعيل محرك الجلسات.</div></section><section className="panel mini-panel"><div className="panel-heading"><div><h2>تنبيهات المحل</h2><p>ملاحظات تحتاج انتباهك</p></div><Wrench size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted"><span className="alert-dot green-dot"/> مزامنة قاعدة البيانات مفعّلة</div></section></div>
           <footer>MY CYBER <span>•</span> الإصدار 0.2 <span>•</span> جميع المبالغ بالجنيه المصري</footer>
         </div>
