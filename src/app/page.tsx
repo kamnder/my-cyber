@@ -19,13 +19,10 @@ type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus
 type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "available" | "running" | "maintenance"; hourlyRatePiasters: number | null };
 
 const navItems = [
-  { label: "لوحة التحكم", icon: LayoutDashboard, active: true },
-  { label: "الأجهزة والجلسات", icon: Gamepad2 },
-  { label: "العملاء", icon: Users },
-  { label: "الفواتير والمدفوعات", icon: Wallet },
-  { label: "المنتجات والمخزون", icon: ShoppingBag },
-  { label: "التقارير", icon: Activity },
-  { label: "الإعدادات", icon: Settings }
+  { label: "لوحة التحكم", icon: LayoutDashboard, target: "dashboard", active: true },
+  { label: "الأجهزة والجلسات", icon: Gamepad2, target: "devices" },
+  { label: "العملاء والحسابات", icon: Users, target: "operations" },
+  { label: "الفواتير والمدفوعات", icon: Wallet, target: "operations" }
 ];
 
 const statusToArabic: Record<DbDevice["status"], DeviceStatus> = {
@@ -152,18 +149,6 @@ export default function Home() {
     } finally { setBusy(false); }
   }
 
-  async function toggleStatus(device: Device) {
-    if (!db || !shop) return;
-    const next: DeviceStatus = device.status === "متاح" ? "يعمل الآن" : device.status === "يعمل الآن" ? "متاح" : "صيانة";
-    setBusy(true); setNotice("");
-    try {
-      await updateDoc(doc(db, "shops", shop.id, "devices", device.id), { status: statusToDb[next] });
-      setDevices(current => current.map(d => d.id === device.id ? { ...d, status: next } : d));
-    } catch (error) {
-      setNotice("تعذر تحديث الحالة: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
-    } finally { setBusy(false); }
-  }
-
   async function signOut() {
     if (!auth) return;
     try { await firebaseSignOut(auth); }
@@ -189,13 +174,13 @@ export default function Home() {
   </form></main>;
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" id="dashboard">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand"><div className="brand-mark"><Gamepad2 size={24}/></div><div><b>MY CYBER</b><small>إدارة مركز الألعاب</small></div></div>
         <div className="branch-card"><span className="branch-dot"/><div><b>{shop.name}</b><small>مساحة المحل</small></div><ChevronDown size={16}/></div>
         <div className="nav-caption">القائمة الرئيسية</div>
-        <nav>{navItems.map(({label, icon: Icon, active}) => <button key={label} className={`nav-link ${active ? "active" : ""}`} onClick={() => { setNotice(label === "لوحة التحكم" ? "" : "هذه الشاشة ستُفعّل ضمن دفعات التطوير التالية."); setMobileNav(false); }}><Icon size={18}/><span>{label}</span>{active && <i/>}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="secure-note"><ShieldCheck size={18}/><div><b>بياناتك محمية</b><small>كل محل له مساحة مستقلة</small></div></div><button className="nav-link"><CircleHelp size={18}/>المساعدة والدعم</button><button className="nav-link" onClick={signOut}><LogOut size={18}/>تسجيل الخروج</button></div>
+        <nav>{navItems.map(({label, icon: Icon, target, active}) => <button key={label} className={`nav-link ${active ? "active" : ""}`} onClick={() => { document.getElementById(target)?.scrollIntoView({behavior:"smooth", block:"start"}); setMobileNav(false); }}><Icon size={18}/><span>{label}</span>{active && <i/>}</button>)}</nav>
+        <div className="sidebar-bottom"><div className="secure-note"><ShieldCheck size={18}/><div><b>بياناتك محمية</b><small>كل محل له مساحة مستقلة</small></div></div><button className="nav-link" onClick={signOut}><LogOut size={18}/>تسجيل الخروج</button></div>
       </aside>
       {mobileNav && <button aria-label="إغلاق القائمة" className="mobile-scrim" onClick={() => setMobileNav(false)}/>}
       <section className="workspace">
@@ -207,16 +192,16 @@ export default function Home() {
             <Stat icon={<Monitor/>} label="إجمالي الأجهزة" value={String(devices.length).padStart(2,"0")} hint="الأجهزة المحفوظة" tone="blue"/>
             <Stat icon={<Activity/>} label="أجهزة تعمل الآن" value={String(activeCount).padStart(2,"0")} hint="حسب الحالة المسجلة" tone="green"/>
             <Stat icon={<Check/>} label="أجهزة متاحة" value={String(freeCount).padStart(2,"0")} hint="جاهزة للتشغيل" tone="purple"/>
-            <Stat icon={<Wallet/>} label="إيراد اليوم" value="—" hint="يظهر بعد تفعيل الجلسات" tone="orange"/>
+            <Stat icon={<Wallet/>} label="إيراد اليوم" value="من الحسابات" hint="راجع ملخص التشغيل أدناه" tone="orange"/>
           </div>
-          <section className="panel devices-panel">
-            <div className="panel-heading"><div><h2>الأجهزة</h2><p>حالة جميع الأجهزة المسجلة في محلك</p></div><button className="secondary-btn" onClick={() => setNotice("إضافة الجهاز وتغيير حالته يحفظان مباشرة في قاعدة البيانات.")}><SlidersHorizontal size={16}/> إدارة الأجهزة</button></div>
+          <section className="panel devices-panel" id="devices">
+            <div className="panel-heading"><div><h2>الأجهزة</h2><p>حالة جميع الأجهزة المسجلة في محلك</p></div><button className="secondary-btn" onClick={() => setShowAdd(true)}><SlidersHorizontal size={16}/> إضافة / إدارة الأجهزة</button></div>
             <div className="toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم الجهاز..."/></div><span className="device-total">{filtered.length} جهاز</span></div>
-            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`تغيير حالة ${device.name}`} disabled={busy} onClick={() => void toggleStatus(device)}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div><div className="device-footer"><Status status={device.status}/><button className="text-action" disabled={busy} onClick={() => void toggleStatus(device)}>{device.status === "متاح" ? "بدء تجريبي" : "تغيير الحالة"}</button></div></article>)}</div>
+            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => document.getElementById("operations")?.scrollIntoView({behavior:"smooth"})}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div><div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => document.getElementById("operations")?.scrollIntoView({behavior:"smooth"})}>فتح المؤقّت</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
           </section>
           <OperationsPanel db={db} shopId={shop.id} userId={user.uid} devices={devices} onRefresh={loadWorkspace}/>
-          <div className="bottom-grid"><section className="panel mini-panel"><div className="panel-heading"><div><h2>الجلسات الحالية</h2><p>متابعة الأجهزة قيد الاستخدام</p></div><Clock3 size={19}/></div><div className="empty-state compact">سيظهر هنا وقت بداية كل جلسة ومدتها وتكلفتها بعد تفعيل محرك الجلسات.</div></section><section className="panel mini-panel"><div className="panel-heading"><div><h2>تنبيهات المحل</h2><p>ملاحظات تحتاج انتباهك</p></div><Wrench size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted"><span className="alert-dot green-dot"/> مزامنة قاعدة البيانات مفعّلة</div></section></div>
+          <div className="panel mini-panel"><div className="panel-heading"><div><h2>حالة النظام</h2><p>البيانات التشغيلية تُحمّل من قاعدة Firestore عند فتح لوحة الحسابات.</p></div><ShieldCheck size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted">ملاحظة: لا تعمل الجلسات دون نشر قواعد Firestore الخاصة بها.</div></div>
           <footer>MY CYBER <span>•</span> الإصدار 0.2 <span>•</span> جميع المبالغ بالجنيه المصري</footer>
         </div>
       </section>
