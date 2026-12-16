@@ -51,7 +51,7 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
     } catch { /* IndexedDB may be unavailable; continue with the cloud source. */ }
     const [sessionSnap, ledgerSnap, customerSnap] = await Promise.all([
       getDocs(query(sessionsPath, where("status", "==", "active"))),
-      getDocs(ledgerPath),
+      getDocs(query(ledgerPath, where("occurredAt", ">=", Date.now() - 90 * 24 * 60 * 60 * 1000))),
       getDocs(customersPath)
     ]);
     const nextSessions = sessionSnap.docs.map(item => ({ id: item.id, ...item.data() } as SessionRecord));
