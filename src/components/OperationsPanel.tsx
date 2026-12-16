@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { addDoc, collection, doc, getDocs, query, runTransaction, serverTimestamp, where } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
 import { Activity, BellRing, CircleDollarSign, Clock3, CreditCard, Plus, Printer, Receipt, UserRound, Wallet } from "lucide-react";
@@ -94,10 +95,10 @@ export default function OperationsPanel({ db, shopId, userId, devices, onRefresh
 
   const summary = useMemo(() => summarizeLedger(ledger), [ledger]);
   const netProfit = summary.sessionIncome + summary.customerPayments * 0 - summary.expenses;
-  const cashBalance = summary.sessionIncome + summary.customerPayments + summary.deposits - summary.withdrawals - summary.expenses;
+  const cashBalance = summary.cashSessionIncome + summary.customerPayments + summary.deposits - summary.withdrawals - summary.expenses;
   const availableDevices = devices.filter(device => device.status === "متاح");
 
-  async function startSession(event: React.FormEvent) {
+  async function startSession(event: FormEvent) {
     event.preventDefault();
     const device = devices.find(item => item.id === selectedDevice);
     const planned = Number(minutes);
