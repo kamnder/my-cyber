@@ -26,6 +26,18 @@ service cloud.firestore {
       match /devices/{deviceId} {
         allow read, create, update, delete: if canAccessShop(shopId);
       }
+      match /sessions/{sessionId} {
+        allow read, create, update: if canAccessShop(shopId);
+        allow delete: if false;
+      }
+      match /customers/{customerId} {
+        allow read, create, update: if canAccessShop(shopId);
+        allow delete: if false;
+      }
+      match /transactions/{transactionId} {
+        allow read, create: if canAccessShop(shopId);
+        allow update, delete: if false;
+      }
     }
 
     match /users/{userId}/shopMemberships/{shopId} {
