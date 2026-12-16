@@ -87,11 +87,9 @@ export default function Home() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        void navigator.serviceWorker.register("/my-cyber-sw.js").catch(error => {
-          console.error("MY CYBER offline files could not be registered", error);
-        });
-      }, { once: true });
+      void navigator.serviceWorker.register("/my-cyber-sw.js").catch(error => {
+        console.error("MY CYBER offline files could not be registered", error);
+      });
     }
     if (navigator.storage?.persist) {
       void navigator.storage.persist().then(granted => {
