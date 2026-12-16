@@ -57,8 +57,10 @@ export function formatDuration(ms: number) {
 export function summarizeLedger(records: LedgerRecord[]) {
   return records.reduce((summary, record) => {
     const amount = Math.max(0, Math.round(record.amountPiasters || 0));
-    if (record.kind === "session_income" || record.kind === "customer_charge") summary.sessionIncome += amount;
-    if (record.kind === "session_income") summary.cashSessionIncome += amount;
+    if (record.kind === "session_income") {
+      summary.sessionIncome += amount;
+      summary.cashSessionIncome += amount;
+    } else if (record.kind === "customer_charge") summary.sessionIncome += amount;
     else if (record.kind === "customer_payment") summary.customerPayments += amount;
     else if (record.kind === "expense") summary.expenses += amount;
     else if (record.kind === "deposit") summary.deposits += amount;
