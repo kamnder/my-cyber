@@ -25,11 +25,14 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export async function readCachedSnapshot<T>(key: string): Promise<T | null> {
+export async function readCachedSnapshot<T>(key: string, maxAgeMs = 15_000): Promise<T | null> {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const request = database.transaction(SNAPSHOTS, "readonly").objectStore(SNAPSHOTS).get(key);
-    request.onsuccess = () => resolve(request.result?.value as T ?? null);
+    request.onsuccess = () => {
+      const saved = request.result;
+      resolve(saved && Date.now() - Number(saved.savedAt ?? 0) <= maxAgeMs ? saved.value as T : null);
+    };
     request.onerror = () => reject(request.error);
     request.addEventListener("loadend", () => database.close());
   });
