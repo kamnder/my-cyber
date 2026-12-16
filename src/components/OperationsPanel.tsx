@@ -61,12 +61,17 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   useEffect(() => { void refresh(true).catch(error => setMessage(error instanceof Error ? error.message : "تعذر تحميل البيانات من قاعدة البيانات.")); }, [refresh]);
   useEffect(() => { const timer = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
+    const update = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) {
+        void refresh(true).then(onRefresh).catch(error => setMessage("عاد الاتصال لكن تعذرت المزامنة: " + (error instanceof Error ? error.message : "خطأ")));
+      }
+    };
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
-  }, []);
+  }, [refresh, onRefresh]);
   useEffect(() => {
     if (!preferredDeviceId) return;
     if (devices.some(device => device.id === preferredDeviceId && device.status === "متاح")) setSelectedDevice(preferredDeviceId);
