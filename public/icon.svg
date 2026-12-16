@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#101a2d"/>
+<path d="M112 198c15-54 39-80 84-80h120c45 0 69 26 84 80l42 142c11 38-24 66-58 45l-70-43H198l-70 43c-34 21-69-7-58-45l42-142Z" fill="#172e52" stroke="#49bfff" stroke-width="17"/>
+<path d="M178 195v86m-43-43h86" stroke="#e7f4ff" stroke-width="24" stroke-linecap="round"/>
+<circle cx="329" cy="203" r="19" fill="#ff648c"/><circle cx="371" cy="245" r="19" fill="#42d9ff"/>
+<text x="256" y="405" fill="#fff" font-family="Arial,sans-serif" font-size="49" font-weight="700" text-anchor="middle">MY CYBER</text>
+</svg>
