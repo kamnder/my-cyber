@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { addDoc, collection, doc, getDocs, query, runTransaction, serverTimestamp, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, query, runTransaction, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
 import { Activity, BellRing, Clock3, Plus, Printer, Wallet } from "lucide-react";
 import { calculateSessionAmount, formatDuration, formatEgp, getSessionRemainingMs, retainRecentTransactions, summarizeLedger, type LedgerRecord, type SessionRecord } from "@/lib/operations";
@@ -30,6 +30,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   const [expenseTitle, setExpenseTitle] = useState("");
   const [expenseAmount, setExpenseAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(true);
   const [message, setMessage] = useState("");
   const [tick, setTick] = useState(Date.now());
   const [lastInvoice, setLastInvoice] = useState<Invoice | null>(null);
@@ -59,6 +60,13 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
 
   useEffect(() => { void refresh(true).catch(error => setMessage(error instanceof Error ? error.message : "تعذر تحميل البيانات من قاعدة البيانات.")); }, [refresh]);
   useEffect(() => { const timer = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
   useEffect(() => {
     if (!preferredDeviceId) return;
     if (devices.some(device => device.id === preferredDeviceId && device.status === "متاح")) setSelectedDevice(preferredDeviceId);
@@ -114,18 +122,29 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       const sessionRef = doc(sessionsPath);
       const deviceRef = doc(db, "shops", shopId, "devices", device.id);
       const startedAt = Date.now();
-      await runTransaction(db, async transaction => {
-        const deviceSnap = await transaction.get(deviceRef);
-        if (!deviceSnap.exists() || deviceSnap.data().status !== "available") throw new Error("الجهاز غير متاح الآن. حدّث الصفحة وحاول مرة أخرى.");
-        transaction.set(sessionRef, {
-          shopId, deviceId: device.id, deviceName: device.name, customerId: null, customerName: null,
-          mode: sessionMode, status: "active", hourlyRatePiasters: moneyInput(String(device.rate)),
-          startedAt, plannedMinutes: sessionMode === "timed" ? planned : null, createdBy: userId, createdAt: serverTimestamp()
+      const sessionData = {
+        shopId, deviceId: device.id, deviceName: device.name, customerId: null, customerName: null,
+        mode: sessionMode, status: "active", hourlyRatePiasters: moneyInput(String(device.rate)),
+        startedAt, plannedMinutes: sessionMode === "timed" ? planned : null, createdBy: userId, createdAt: serverTimestamp()
+      };
+      if (!navigator.onLine) {
+        const batch = writeBatch(db);
+        batch.set(sessionRef, sessionData);
+        batch.update(deviceRef, { status: "running" });
+        void batch.commit().catch(error => setMessage("تعذرت مزامنة الجلسة المحفوظة محلياً: " + (error instanceof Error ? error.message : "خطأ")));
+        setSessions(current => [...current, { id: sessionRef.id, ...sessionData, createdAt: startedAt } as SessionRecord]);
+        setSelectedDevice("");
+        setMessage("انقطع الإنترنت: حُفظت الجلسة على هذا الجهاز وستُزامن تلقائياً عند عودة الاتصال. لا تمسح بيانات المتصفح.");
+      } else {
+        await runTransaction(db, async transaction => {
+          const deviceSnap = await transaction.get(deviceRef);
+          if (!deviceSnap.exists() || deviceSnap.data().status !== "available") throw new Error("الجهاز غير متاح الآن. حدّث الصفحة وحاول مرة أخرى.");
+          transaction.set(sessionRef, sessionData);
+          transaction.update(deviceRef, { status: "running" });
         });
-        transaction.update(deviceRef, { status: "running" });
-      });
-      setSelectedDevice(""); setMessage("تم حفظ الجلسة في قاعدة البيانات وبدأ المؤقّت.");
-      await Promise.all([refresh(true), onRefresh()]);
+        setSelectedDevice(""); setMessage("تم حفظ الجلسة في قاعدة البيانات وبدأ المؤقّت.");
+        await Promise.all([refresh(true), onRefresh()]);
+      }
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر بدء الجلسة. تحقق من صلاحيات Firestore."); }
     finally { setBusy(false); }
   }
@@ -135,17 +154,27 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     setBusy(true);
     try {
       const sessionRef = doc(sessionsPath, session.id);
-      await runTransaction(db, async transaction => {
-        const snap = await transaction.get(sessionRef);
-        if (!snap.exists() || snap.data().status !== "active") throw new Error("الجلسة لم تعد نشطة.");
-        const data = snap.data();
-        const oldEnd = Number(data.startedAt) + Number(data.plannedMinutes) * 60000;
-        const newEnd = Math.max(Date.now(), oldEnd) + 15 * 60000;
-        transaction.update(sessionRef, { plannedMinutes: Math.ceil((newEnd - Number(data.startedAt)) / 60000), extendedAt: Date.now(), extendedBy: userId });
-      });
+      if (!navigator.onLine) {
+        const newEnd = Math.max(Date.now(), session.startedAt + Number(session.plannedMinutes ?? 0) * 60000) + 15 * 60000;
+        const plannedMinutes = Math.ceil((newEnd - session.startedAt) / 60000);
+        const batch = writeBatch(db);
+        batch.update(sessionRef, { plannedMinutes, extendedAt: Date.now(), extendedBy: userId });
+        void batch.commit().catch(error => setMessage("تعذرت مزامنة التمديد: " + (error instanceof Error ? error.message : "خطأ")));
+        setSessions(current => current.map(item => item.id === session.id ? { ...item, plannedMinutes } : item));
+        setMessage("تم حفظ التمديد محلياً، وسيُزامن عند عودة الإنترنت.");
+      } else {
+        await runTransaction(db, async transaction => {
+          const snap = await transaction.get(sessionRef);
+          if (!snap.exists() || snap.data().status !== "active") throw new Error("الجلسة لم تعد نشطة.");
+          const data = snap.data();
+          const oldEnd = Number(data.startedAt) + Number(data.plannedMinutes) * 60000;
+          const newEnd = Math.max(Date.now(), oldEnd) + 15 * 60000;
+          transaction.update(sessionRef, { plannedMinutes: Math.ceil((newEnd - Number(data.startedAt)) / 60000), extendedAt: Date.now(), extendedBy: userId });
+        });
+        setMessage("تم تمديد الجلسة 15 دقيقة وحفظ التعديل.");
+        await refresh(true);
+      }
       alarmed.current.delete(session.id);
-      setMessage("تم تمديد الجلسة 15 دقيقة وحفظ التعديل.");
-      await refresh(true);
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر تمديد الجلسة."); }
     finally { setBusy(false); }
   }
@@ -159,16 +188,28 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     const sessionRef = doc(sessionsPath, session.id);
     const deviceRef = doc(db, "shops", shopId, "devices", session.deviceId);
     try {
-      await runTransaction(db, async transaction => {
-        const current = await transaction.get(sessionRef);
-        if (!current.exists() || current.data().status !== "active") throw new Error("تم إغلاق هذه الجلسة بالفعل.");
-        transaction.update(sessionRef, { status: "completed", endedAt: now, amountPiasters: amount, closedBy: userId });
-        transaction.update(deviceRef, { status: "available" });
-        transaction.set(transactionRef, {
-          shopId, kind: "session_income", amountPiasters: amount, customerId: null, customerName: null,
-          sessionId: session.id, note: `جلسة ${session.deviceName}`, occurredAt: now, createdBy: userId, createdAt: serverTimestamp()
+      const incomeData = {
+        shopId, kind: "session_income", amountPiasters: amount, customerId: null, customerName: null,
+        sessionId: session.id, note: `جلسة ${session.deviceName}`, occurredAt: now, createdBy: userId, createdAt: serverTimestamp()
+      };
+      if (!navigator.onLine) {
+        const batch = writeBatch(db);
+        batch.update(sessionRef, { status: "completed", endedAt: now, amountPiasters: amount, closedBy: userId });
+        batch.update(deviceRef, { status: "available" });
+        batch.set(transactionRef, incomeData);
+        void batch.commit().catch(error => setMessage("تعذرت مزامنة إنهاء الجلسة: " + (error instanceof Error ? error.message : "خطأ")));
+        setSessions(current => current.filter(item => item.id !== session.id));
+        setLedger(current => [{ id: transactionRef.id, ...incomeData, createdAt: now } as LedgerView, ...current]);
+        setMessage("انتهت الجلسة وحُفظت الفاتورة محلياً؛ ستُزامن عند عودة الإنترنت.");
+      } else {
+        await runTransaction(db, async transaction => {
+          const current = await transaction.get(sessionRef);
+          if (!current.exists() || current.data().status !== "active") throw new Error("تم إغلاق هذه الجلسة بالفعل.");
+          transaction.update(sessionRef, { status: "completed", endedAt: now, amountPiasters: amount, closedBy: userId });
+          transaction.update(deviceRef, { status: "available" });
+          transaction.set(transactionRef, incomeData);
         });
-      });
+      }
       alarmed.current.delete(session.id);
       const duration = formatDuration(Math.max(0, now - session.startedAt));
       setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
@@ -198,6 +239,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
 
   return <section className="panel operations-panel" id="operations">
     <div className="panel-heading"><div><h2>تشغيل الأجهزة وحسابات المحل</h2><p>جلسات نقدية، مؤقّت حي، إيرادات ومصروفات</p></div><Activity size={19}/></div>
+    {!online && <div className="offline-banner" role="status">أنت غير متصل — العمليات الجديدة تُحفظ محلياً وتنتظر المزامنة. لا تحذف بيانات المتصفح.</div>}
     {message && <div className="notice" role="status">{message}<button type="button" onClick={() => setMessage("")}>إغلاق</button></div>}
     <div className="operations-grid">
       <form className="operation-card" onSubmit={startSession}>
