@@ -79,6 +79,25 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   const summary = useMemo(() => summarizeLedger(ledger), [ledger]);
   const netProfit = summary.sessionIncome - summary.expenses;
   const cashBalance = summary.cashSessionIncome + summary.deposits - summary.withdrawals - summary.expenses;
+  const dailyBars = useMemo(() => {
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      const key = date.toLocaleDateString("en-CA");
+      return { key, label: date.toLocaleDateString("ar-EG", { weekday: "short" }), income: 0, expenses: 0 };
+    });
+    const byDay = new Map(days.map(day => [day.key, day]));
+    ledger.forEach(record => {
+      const key = new Date(record.occurredAt).toLocaleDateString("en-CA");
+      const day = byDay.get(key);
+      if (!day) return;
+      if (record.kind === "expense") day.expenses += record.amountPiasters;
+      else if (record.kind === "session_income" || record.kind === "customer_charge") day.income += record.amountPiasters;
+    });
+    return days;
+  }, [ledger, tick]);
+  const chartMax = Math.max(1, ...dailyBars.flatMap(day => [day.income, day.expenses]));
   const availableDevices = devices.filter(device => device.status === "متاح");
 
   async function startSession(event: FormEvent) {
@@ -210,6 +229,15 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       <div><span>صافي التشغيل</span><b>{formatEgp(netProfit)}</b></div>
       <div><span>حركة الخزنة الصافية</span><b>{formatEgp(cashBalance)}</b></div>
     </div>
+    <section className="ledger-chart" aria-label="رسم الإيرادات والمصروفات خلال آخر سبعة أيام">
+      <div className="chart-heading"><h3>الأداء خلال آخر 7 أيام</h3><div><span className="chart-key income-key">الإيرادات</span><span className="chart-key expense-key">المصروفات</span></div></div>
+      <div className="chart-bars">{dailyBars.map(day => <div className="chart-day" key={day.key}>
+        <div className="chart-columns">
+          <span className="chart-bar income-bar" title={`الإيرادات: ${formatEgp(day.income)}`} style={{ height: `${Math.max(day.income ? 5 : 0, day.income / chartMax * 100)}%` }}/>
+          <span className="chart-bar expense-bar" title={`المصروفات: ${formatEgp(day.expenses)}`} style={{ height: `${Math.max(day.expenses ? 5 : 0, day.expenses / chartMax * 100)}%` }}/>
+        </div><small>{day.label}</small>
+      </div>)}</div>
+    </section>
     <div className="operations-grid">
       <form className="operation-card" onSubmit={addExpense}>
         <h3><Wallet size={17}/> تسجيل مصروف</h3>
