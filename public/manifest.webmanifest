@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "MY CYBER - إدارة مركز الألعاب",
+  "short_name": "MY CYBER",
+  "description": "إدارة وتشغيل محلات البلايستيشن ومراكز الألعاب",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#081225",
+  "theme_color": "#101a2d",
+  "orientation": "any"
+}
