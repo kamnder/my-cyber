@@ -1,6 +1,6 @@
 export type SessionMode = "open" | "timed";
 export type SessionStatus = "active" | "completed" | "cancelled";
-export type LedgerKind = "session_income" | "customer_payment" | "expense" | "deposit" | "withdrawal" | "adjustment";
+export type LedgerKind = "session_income" | "customer_charge" | "customer_payment" | "expense" | "deposit" | "withdrawal" | "adjustment";
 
 export type SessionRecord = {
   id: string;
@@ -57,14 +57,15 @@ export function formatDuration(ms: number) {
 export function summarizeLedger(records: LedgerRecord[]) {
   return records.reduce((summary, record) => {
     const amount = Math.max(0, Math.round(record.amountPiasters || 0));
-    if (record.kind === "session_income") summary.sessionIncome += amount;
+    if (record.kind === "session_income" || record.kind === "customer_charge") summary.sessionIncome += amount;
+    if (record.kind === "session_income") summary.cashSessionIncome += amount;
     else if (record.kind === "customer_payment") summary.customerPayments += amount;
     else if (record.kind === "expense") summary.expenses += amount;
     else if (record.kind === "deposit") summary.deposits += amount;
     else if (record.kind === "withdrawal") summary.withdrawals += amount;
     else summary.adjustments += amount;
     return summary;
-  }, { sessionIncome: 0, customerPayments: 0, expenses: 0, deposits: 0, withdrawals: 0, adjustments: 0 });
+  }, { sessionIncome: 0, cashSessionIncome: 0, customerPayments: 0, expenses: 0, deposits: 0, withdrawals: 0, adjustments: 0 });
 }
 
 export function retainRecentTransactions<T extends { occurredAt: number }>(records: T[], now = Date.now()) {
