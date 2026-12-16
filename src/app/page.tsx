@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown, CircleHelp,
+  Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown,
   Clock3, Gamepad2, LayoutDashboard, LogOut, Menu, Monitor, MoreHorizontal,
-  Plus, Search, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal,
-  Users, Wallet, Wrench, X
+  Plus, Search, ShieldCheck, SlidersHorizontal,
+  Users, Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
@@ -28,10 +28,6 @@ const navItems = [
 const statusToArabic: Record<DbDevice["status"], DeviceStatus> = {
   available: "متاح", running: "يعمل الآن", maintenance: "صيانة"
 };
-const statusToDb: Record<DeviceStatus, DbDevice["status"]> = {
-  "متاح": "available", "يعمل الآن": "running", "صيانة": "maintenance"
-};
-
 export default function Home() {
   const { auth, db } = useMemo(() => getFirebaseServices(), []);
   const [user, setUser] = useState<User | null>(null);
