@@ -35,8 +35,8 @@ Do not claim that a generic Android app can power off or wake every PS4/PS5 over
 
 ## Delivery stages
 - [ ] Register Android Firebase app and obtain its client configuration.
-- [ ] Create Android Kotlin project with Firebase Auth/Firestore and Room.
-- [ ] Implement secure device enrollment and heartbeat.
+- [x] Create the initial Android Kotlin/Gradle scaffold with Firebase Auth/Firestore and Room dependencies. The uploaded `google-services.json` is intentionally not committed; place it locally at `android-controller/app/google-services.json`.
+- [ ] Implement secure device enrollment and heartbeat (not implemented in the scaffold).
 - [ ] Implement persistent timer worker/foreground service.
 - [ ] Validate supported PS4 and PS5 control integration.
 - [ ] Add command status and audit UI to the web dashboard.
