@@ -1,0 +1,8 @@
+# Firebase client configuration is supplied locally for builds
+app/google-services.json
+# Android / Gradle outputs
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
