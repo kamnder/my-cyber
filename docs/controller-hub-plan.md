@@ -39,5 +39,5 @@ Do not claim that a generic Android app can power off or wake every PS4/PS5 over
 - [ ] Implement secure device enrollment and heartbeat (not implemented in the scaffold).
 - [ ] Implement persistent timer worker/foreground service.
 - [ ] Validate supported PS4 and PS5 control integration.
-- [ ] Add command status and audit UI to the web dashboard.\n- [x] Add Smart TV inventory fields for manufacturer/platform; all new TVs remain unpaired and control-disabled until a verified adapter is installed. See `docs/smart-tv-integration.md`.
+- [ ] Add command status and audit UI to the web dashboard.\n- [x] Add Firebase email/password sign-in and safe single-shop tablet enrollment in Controller Hub.\n- [x] Add controller presence record and last-seen timestamp on app open/resume.\n- [ ] Add a persistent foreground heartbeat service and explicit multi-shop selector.\n- [ ] Implement vendor-specific TV pairing, capability checks, command queue, and confirmed standby.\n- [x] Add Smart TV inventory fields for manufacturer/platform; all new TVs remain unpaired and control-disabled until a verified adapter is installed. See `docs/smart-tv-integration.md`.
 - [ ] End-to-end test before enabling automatic control in production.
