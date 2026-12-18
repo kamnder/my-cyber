@@ -78,7 +78,7 @@ export default function Home() {
         const d = item.data() as DbDevice;
         return {
           id: item.id, name: d.name, type: d.deviceType, status: statusToArabic[d.status],
-          rate: Number(d.hourlyRatePiasters ?? 0) / 100
+          rate: Number(d.hourlyRatePiasters ?? 0) / 100, smartTvPlatform: d.smartTvPlatform, smartTvBrand: d.smartTvBrand, controlState: d.controlState
         };
       }));
     } catch (error) {
@@ -159,7 +159,9 @@ export default function Home() {
     try {
       await addDoc(collection(db, "shops", shop.id, "devices"), {
         name: newName.trim(), deviceType: newType, status: "available",
-        hourlyRatePiasters: Math.round(rate * 100), createdAt: serverTimestamp()
+        hourlyRatePiasters: Math.round(rate * 100),
+        ...(newType === "Smart TV" ? { smartTvBrand: tvBrand, smartTvPlatform: tvPlatform, controlState: "not_configured", endAction: "standby_only" } : {}),
+        createdAt: serverTimestamp()
       });
       setNewName(""); setNewRate("50"); setTvBrand("غير محدد"); setTvPlatform("Android TV"); setShowAdd(false);
       setNotice("تم حفظ الجهاز في قاعدة بيانات Firebase."); await loadWorkspace();
