@@ -8,7 +8,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -34,7 +33,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(36, 36, 36, 36)
         }
-        val title = TextView(this).apply {
+        val heading = TextView(this).apply {
             text = "MY CYBER Controller Hub"
             textSize = 23f
             gravity = Gravity.CENTER
@@ -46,11 +45,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 18, 0, 18)
         }
         email = EditText(this).apply {
-            hint = "البريد الإلكتروني"
+            this.hint = "البريد الإلكتروني"
             inputType = 33
         }
         password = EditText(this).apply {
-            hint = "كلمة المرور"
+            this.hint = "كلمة المرور"
             inputType = 129
         }
         connectButton = Button(this).apply {
@@ -63,7 +62,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 0)
         }
-        root.addView(title)
+        root.addView(heading)
         root.addView(hint)
         root.addView(email, matchWidth())
         root.addView(password, matchWidth())
