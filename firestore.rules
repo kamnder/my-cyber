@@ -23,6 +23,18 @@ service cloud.firestore {
           request.resource.data.role in ['owner', 'manager', 'staff'];
         allow update, delete: if isOwner(shopId);
       }
+      match /controllers/{controllerId} {
+        allow read: if canAccessShop(shopId);
+        allow create: if canAccessShop(shopId) &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.shopId == shopId;
+        allow update: if canAccessShop(shopId) &&
+          resource.data.userId == request.auth.uid &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.shopId == shopId;
+        allow delete: if isOwner(shopId);
+      }
+
       match /devices/{deviceId} {
         allow read, create, update, delete: if canAccessShop(shopId);
       }
