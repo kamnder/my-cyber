@@ -26,9 +26,11 @@ service cloud.firestore {
       match /controllers/{controllerId} {
         allow read: if canAccessShop(shopId);
         allow create: if canAccessShop(shopId) &&
+          controllerId == request.auth.uid &&
           request.resource.data.userId == request.auth.uid &&
           request.resource.data.shopId == shopId;
         allow update: if canAccessShop(shopId) &&
+          controllerId == request.auth.uid &&
           resource.data.userId == request.auth.uid &&
           request.resource.data.userId == request.auth.uid &&
           request.resource.data.shopId == shopId;
