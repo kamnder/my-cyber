@@ -19,9 +19,9 @@ The file is intentionally ignored by Git and must remain local to the build envi
 
 ## Current status
 
-This is the initial Android project scaffold only. Firebase Auth/Firestore dependencies are declared, but sign-in, device enrollment, persistent timer execution, command polling, and console control are not implemented yet.
+The Android app now supports Firebase email/password sign-in and enrollment of this tablet when the signed-in account belongs to exactly one shop. It writes a controller presence record under `shops/{shopId}/controllers/{uid}`. If the account belongs to multiple shops, enrollment stops safely rather than choosing one silently. The current activity updates its heartbeat when opened/resumed; a persistent foreground service is not implemented yet.
 
-The app does not currently send commands to PS4/PS5. Rest Mode control must be implemented only after a supported control path is verified on the actual consoles. Never report a command as successful without confirmation from the console.
+The app does not yet send commands to Smart TVs or PS4/PS5. TV inventory metadata is separate from pairing. No TV power adapter, command queue, background heartbeat service, or verified standby confirmation is implemented yet. Rest Mode/standby control must be implemented only after a supported control path is verified on the actual device. Never report a command as successful without confirmation from the device.
 
 
 ## Build a debug APK from GitHub (phone-friendly)
