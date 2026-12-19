@@ -13,6 +13,7 @@ This document records source inspection only. It is not an imported source tree,
 
 ### Pairing / registration
 - Pairing is a separate registration flow, not the same thing as discovery.
+- The pinned Kotlin API models the local registration input as PS4 target, host address, broadcast flag, optional PSN identifiers, and a numeric PIN. MY CYBER's bridge contract accepts the PIN as an 8-digit string so leading zeroes are preserved; the native adapter must validate exactly eight decimal digits before converting it to the integer expected by Chiaki. PSN account identifiers remain optional and are not part of the first local-pairing UI.
 - The inspected upstream registration view model constructs a native `Regist` object, receives a `RegistEventSuccess`, and saves the resulting registered host credentials locally.
 - MY CYBER must implement a clear first-time pairing screen and store the registration key only in Android app-private encrypted storage. Never put it in Firestore, Vercel, web localStorage, analytics, or logs.
 - Do not assume a PS4 can be controlled until a valid registration has completed.
