@@ -106,3 +106,18 @@ The repository now contains an initial native Android phone-host project under `
 - The dashboard URL is supplied at build time with `-PMY_CYBER_URL=...`; no guessed production URL is hard-coded.
 - The host deliberately exposes no JavaScript bridge or PS4 command methods yet. Pairing, credential storage, wake/status/standby, and directional keys remain unimplemented until an unrooted Android protocol path is proven.
 - No APK was built, installed, or published. No Vercel deployment or merge to `main` was performed.
+
+## Native bridge contract scaffold (2026-12-19)
+
+Added Kotlin types under `android/app/src/main/java/com/kamnder/mycyber/ps4/`:
+
+- `Ps4Bridge` exposes status only; its safe placeholder returns `NotImplemented`.
+- `Ps4RemoteKey` documents the supported key vocabulary: directions, Enter, Back, Options, and PS.
+- `Ps4PowerAction` documents Wake and Standby as separate future operations.
+- `Ps4CommandResult` defines honest command states; it does not transmit commands.
+
+No PS4 PIN, account ID, registration secret, or console credential is accepted or persisted by this scaffold. No JavaScript interface is injected into WebView yet.
+
+### Device feasibility note
+
+Android 13 by itself does not prove that the required low TCP port can be bound. Recent Android kernels may relax privileged-port restrictions only under additional kernel and Google Play System Update conditions; this must be checked on the actual POCO M4 Pro 4G before choosing the registration implementation. Do not root or flash the user's phone to satisfy this integration.
