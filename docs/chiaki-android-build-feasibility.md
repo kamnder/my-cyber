@@ -8,7 +8,7 @@
 - Android CMake entry: `android/app/CMakeLists.txt`
 - Root CMake entry: `CMakeLists.txt`
 
-This is a source inspection baseline, not an imported dependency, a successful build, or a tested implementation.
+A Git submodule reference is pinned at `third_party/momiji-chiaki-reference` to this exact revision. It is a source reference only: nested submodules are not initialized automatically, it is not wired into Gradle/CMake, and it is not a successful build or tested implementation.
 
 ## What the pinned API proves
 
