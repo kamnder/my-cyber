@@ -34,6 +34,8 @@ The inspected API provides:
 
 The upstream Rest Mode flow opens a short Remote Play session, waits for its connected event, requests Rest Mode, and then disconnects. A successful method return is command acceptance, not independent proof that the console has physically entered Rest Mode.
 
+The Chiaki C core defines CHIAKI_AUDIO_VIDEO_DISABLED and forwards it to the Takion media layer, but the inspected Momiji Kotlin ConnectInfo/JNI wrapper does not expose this setting. Its JNI sessionCreate currently initializes audio/video decoders and outputs unconditionally. MY CYBER must write and validate its own JNI adapter if it wants a control-only session; it cannot simply reuse Momiji's existing Android JNI wrapper and assume media is disabled.
+
 The upstream Kotlin registration API represents PIN as an integer. MY CYBER must collect it as a string, validate exactly eight decimal digits, preserve leading zeroes, then convert only at the adapter boundary.
 
 ## Android and network architecture
