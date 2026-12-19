@@ -41,8 +41,6 @@ service cloud.firestore {
       }
 
       // A shop owner explicitly authorizes each on-site Android bridge.
-      // The bridge signs in with an existing shop member account; no shared secret
-      // or PS4 credential is placed in this registration document.
       match /remoteAgents/{agentUid} {
         allow read: if signedIn() && request.auth.uid == agentUid && canAccessShop(shopId);
         allow create: if isOwner(shopId) &&
@@ -57,8 +55,7 @@ service cloud.firestore {
         allow delete: if isOwner(shopId);
       }
 
-      // Commands are short-lived envelopes. Only the named, authorized bridge can
-      // consume/update them; the requesting member can read the result.
+      // Short-lived command envelopes. Credentials never belong in this collection.
       match /remoteCommands/{commandId} {
         allow create: if canAccessShop(shopId) &&
           request.resource.data.keys().hasOnly([
@@ -89,9 +86,16 @@ service cloud.firestore {
         allow update: if signedIn() &&
           resource.data.agentUid == request.auth.uid &&
           hasRemoteAgent(shopId, request.auth.uid) &&
-          resource.data.status == 'QUEUED' &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'resultMessage']) &&
-          request.resource.data.status in ['RUNNING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'UNKNOWN'];
+          (
+            (resource.data.status == 'QUEUED' && request.resource.data.status == 'RUNNING') ||
+            (resource.data.status in ['QUEUED', 'RUNNING'] &&
+              request.resource.data.status in ['SUCCEEDED', 'FAILED', 'EXPIRED', 'UNKNOWN'])
+          ) &&
+          (!('resultMessage' in request.resource.data.keys()) ||
+            (request.resource.data.resultMessage is string && request.resource.data.resultMessage.size() <= 240)) &&
+          (!('completedAt' in request.resource.data.keys()) ||
+            request.resource.data.completedAt is timestamp);
         allow delete: if isOwner(shopId);
       }
 
