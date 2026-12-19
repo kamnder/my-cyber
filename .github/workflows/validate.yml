@@ -34,3 +34,24 @@ jobs:
       - name: Run MY CYBER Android host unit tests
         working-directory: android
         run: gradle --no-daemon :app:testDebugUnitTest
+
+  android-native-core-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install pinned Android NDK and CMake
+        run: sdkmanager "platforms;android-35" "ndk;26.1.10909125" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile native Chiaki core and MY CYBER JNI bridge (no APK packaging)
+        working-directory: android
+        run: gradle --no-daemon :app:externalNativeBuildDebug
