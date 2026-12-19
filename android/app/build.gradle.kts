@@ -42,4 +42,5 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
