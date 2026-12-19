@@ -1,0 +1,178 @@
+diff --git a/lib/src/streamconnection.c b/lib/src/streamconnection.c
+index 0000000..0000000 100644
+--- a/lib/src/streamconnection.c
++++ b/lib/src/streamconnection.c
+@@
+ static bool state_finished_cond_check(void *user)
+ {
+ 	ChiakiStreamConnection *stream_connection = user;
+ 	return stream_connection->state_finished || stream_connection->should_stop || stream_connection->remote_disconnected;
+ }
++
++/*
++ * MY CYBER control-only mode: keep the Takion control/feedback session but
++ * do not allocate media receivers. The disable flags are also passed to
++ * Takion, which filters ordinary audio and video packets.
++ */
++static bool stream_connection_control_only(ChiakiStreamConnection *stream_connection)
++{
++	return (stream_connection->session->connect_info.disable_audio_video &
++		CHIAKI_AUDIO_VIDEO_DISABLED) == CHIAKI_AUDIO_VIDEO_DISABLED;
++}
+@@
+-	stream_connection->audio_receiver = chiaki_audio_receiver_new(session, &stream_connection->packet_stats);
+-	if(!stream_connection->audio_receiver)
+-	{
+-		CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Audio Receiver");
+-		if(!socket)
+-			free(takion_info.sa);
+-		chiaki_mutex_unlock(&stream_connection->state_mutex);
+-		return CHIAKI_ERR_UNKNOWN;
+-	}
+-
+-	stream_connection->haptics_receiver = chiaki_audio_receiver_new(session, NULL);
+-	if(!stream_connection->haptics_receiver)
+-	{
+-		CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Haptics Receiver");
+-		err = CHIAKI_ERR_UNKNOWN;
+-		chiaki_mutex_unlock(&stream_connection->state_mutex);
+-		goto err_audio_receiver;
+-	}
+-
+-	stream_connection->video_receiver = chiaki_video_receiver_new(session, &stream_connection->packet_stats);
+-	if(!stream_connection->video_receiver)
+-	{
+-		CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Video Receiver");
+-		err = CHIAKI_ERR_UNKNOWN;
+-		chiaki_mutex_unlock(&stream_connection->state_mutex);
+-		goto err_haptics_receiver;
+-	}
++	if(!stream_connection_control_only(stream_connection))
++	{
++		stream_connection->audio_receiver = chiaki_audio_receiver_new(session, &stream_connection->packet_stats);
++		if(!stream_connection->audio_receiver)
++		{
++			CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Audio Receiver");
++			if(!socket)
++				free(takion_info.sa);
++			chiaki_mutex_unlock(&stream_connection->state_mutex);
++			return CHIAKI_ERR_UNKNOWN;
++		}
++
++		stream_connection->haptics_receiver = chiaki_audio_receiver_new(session, NULL);
++		if(!stream_connection->haptics_receiver)
++		{
++			CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Haptics Receiver");
++			err = CHIAKI_ERR_UNKNOWN;
++			chiaki_mutex_unlock(&stream_connection->state_mutex);
++			goto err_audio_receiver;
++		}
++
++		stream_connection->video_receiver = chiaki_video_receiver_new(session, &stream_connection->packet_stats);
++		if(!stream_connection->video_receiver)
++		{
++			CHIAKI_LOGE(session->log, "StreamConnection failed to initialize Video Receiver");
++			err = CHIAKI_ERR_UNKNOWN;
++			chiaki_mutex_unlock(&stream_connection->state_mutex);
++			goto err_haptics_receiver;
++		}
++	}
+@@
+-	chiaki_video_receiver_free(stream_connection->video_receiver);
++	if(stream_connection->video_receiver)
++		chiaki_video_receiver_free(stream_connection->video_receiver);
+@@
+-	chiaki_audio_receiver_free(stream_connection->haptics_receiver);
++	if(stream_connection->haptics_receiver)
++		chiaki_audio_receiver_free(stream_connection->haptics_receiver);
+@@
+-	chiaki_audio_receiver_free(stream_connection->audio_receiver);
++	if(stream_connection->audio_receiver)
++		chiaki_audio_receiver_free(stream_connection->audio_receiver);
+@@
+ static void stream_connection_takion_av(ChiakiStreamConnection *stream_connection, ChiakiTakionAVPacket *packet)
+ {
++	/* Takion may still surface haptics packets with audio disabled. */
++	if(packet->is_video && !stream_connection->video_receiver)
++		return;
++	if(packet->is_haptics && !stream_connection->haptics_receiver)
++		return;
++	if(!packet->is_video && !packet->is_haptics && !stream_connection->audio_receiver)
++		return;
++
+ 	chiaki_gkcrypt_decrypt(stream_connection->gkcrypt_remote, packet->key_pos + CHIAKI_GKCRYPT_BLOCK_SIZE, packet->data, packet->data_size);
+@@
+ static void stream_connection_takion_data_expect_streaminfo(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size)
+ {
+ 	tkproto_TakionMessage msg;
+ 	memset(&msg, 0, sizeof(msg));
+ 
++	bool control_only = stream_connection_control_only(stream_connection);
+ 	uint8_t audio_header[CHIAKI_AUDIO_HEADER_SIZE];
+ 	ChiakiPBDecodeBuf audio_header_buf = { sizeof(audio_header), 0, (uint8_t *)audio_header };
+-	msg.stream_info_payload.audio_header.arg = &audio_header_buf;
+-	msg.stream_info_payload.audio_header.funcs.decode = chiaki_pb_decode_buf;
+ 
+ 	DecodeResolutionsContext decode_resolutions_context;
+ 	decode_resolutions_context.stream_connection = stream_connection;
+ 	memset(decode_resolutions_context.video_profiles, 0, sizeof(decode_resolutions_context.video_profiles));
+ 	decode_resolutions_context.video_profiles_count = 0;
+-	msg.stream_info_payload.resolution.arg = &decode_resolutions_context;
+-	msg.stream_info_payload.resolution.funcs.decode = pb_decode_resolution;
++	if(!control_only)
++	{
++		msg.stream_info_payload.audio_header.arg = &audio_header_buf;
++		msg.stream_info_payload.audio_header.funcs.decode = chiaki_pb_decode_buf;
++		msg.stream_info_payload.resolution.arg = &decode_resolutions_context;
++		msg.stream_info_payload.resolution.funcs.decode = pb_decode_resolution;
++	}
+@@
+-	CHIAKI_LOGD(stream_connection->log, "StreamConnection received audio header:");
+-	chiaki_log_hexdump(stream_connection->log, CHIAKI_LOG_DEBUG, audio_header, audio_header_buf.size);
+-
+-	if(audio_header_buf.size != CHIAKI_AUDIO_HEADER_SIZE)
+-	{
+-		CHIAKI_LOGE(stream_connection->log, "StreamConnection received invalid audio header in streaminfo");
+-		goto error;
+-	}
+-
+-	ChiakiAudioHeader audio_header_s;
+-	chiaki_audio_header_load(&audio_header_s, audio_header);
+-	chiaki_audio_receiver_stream_info(stream_connection->audio_receiver, &audio_header_s);
+-
+-	chiaki_video_receiver_stream_info(stream_connection->video_receiver,
+-			decode_resolutions_context.video_profiles,
+-			decode_resolutions_context.video_profiles_count);
++	if(!control_only)
++	{
++		CHIAKI_LOGD(stream_connection->log, "StreamConnection received audio header:");
++		chiaki_log_hexdump(stream_connection->log, CHIAKI_LOG_DEBUG, audio_header, audio_header_buf.size);
++
++		if(audio_header_buf.size != CHIAKI_AUDIO_HEADER_SIZE)
++		{
++			CHIAKI_LOGE(stream_connection->log, "StreamConnection received invalid audio header in streaminfo");
++			goto error;
++		}
++
++		ChiakiAudioHeader audio_header_s;
++		chiaki_audio_header_load(&audio_header_s, audio_header);
++		chiaki_audio_receiver_stream_info(stream_connection->audio_receiver, &audio_header_s);
++
++		chiaki_video_receiver_stream_info(stream_connection->video_receiver,
++				decode_resolutions_context.video_profiles,
++				decode_resolutions_context.video_profiles_count);
++	}
+@@
+-	err = stream_connection_enable_microphone(stream_connection);
+-	if(err != CHIAKI_ERR_SUCCESS)
++	if(!control_only)
+ 	{
+-		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to enable microphone input");
+-		goto error;
++		err = stream_connection_enable_microphone(stream_connection);
++		if(err != CHIAKI_ERR_SUCCESS)
++		{
++			CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to enable microphone input");
++			goto error;
++		}
+ 	}
