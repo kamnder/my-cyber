@@ -10,6 +10,9 @@ service cloud.firestore {
         get(/databases/$(database)/documents/shops/$(shopId)).data.ownerId == request.auth.uid;
     }
     function canAccessShop(shopId) { return isOwner(shopId) || isMember(shopId); }
+    function hasRemoteAgent(shopId, agentUid) {
+      return exists(/databases/$(database)/documents/shops/$(shopId)/remoteAgents/$(agentUid));
+    }
 
     match /shops/{shopId} {
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
@@ -34,6 +37,61 @@ service cloud.firestore {
           resource.data.userId == request.auth.uid &&
           request.resource.data.userId == request.auth.uid &&
           request.resource.data.shopId == shopId;
+        allow delete: if isOwner(shopId);
+      }
+
+      // A shop owner explicitly authorizes each on-site Android bridge.
+      // The bridge signs in with an existing shop member account; no shared secret
+      // or PS4 credential is placed in this registration document.
+      match /remoteAgents/{agentUid} {
+        allow read: if signedIn() && request.auth.uid == agentUid && canAccessShop(shopId);
+        allow create: if isOwner(shopId) &&
+          request.resource.data.keys().hasOnly(['agentUid', 'label', 'createdAt', 'enabled']) &&
+          request.resource.data.agentUid == agentUid &&
+          request.resource.data.enabled == true &&
+          request.resource.data.label is string &&
+          request.resource.data.label.size() <= 80;
+        allow update: if isOwner(shopId) &&
+          request.resource.data.agentUid == resource.data.agentUid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'enabled']);
+        allow delete: if isOwner(shopId);
+      }
+
+      // Commands are short-lived envelopes. Only the named, authorized bridge can
+      // consume/update them; the requesting member can read the result.
+      match /remoteCommands/{commandId} {
+        allow create: if canAccessShop(shopId) &&
+          request.resource.data.keys().hasOnly([
+            'commandId', 'deviceId', 'agentUid', 'requestedBy', 'type',
+            'key', 'status', 'issuedAt', 'expiresAt'
+          ]) &&
+          request.resource.data.commandId == commandId &&
+          request.resource.data.deviceId is string &&
+          request.resource.data.agentUid is string &&
+          hasRemoteAgent(shopId, request.resource.data.agentUid) &&
+          request.resource.data.requestedBy == request.auth.uid &&
+          request.resource.data.type in ['WAKE', 'REST_MODE', 'KEY_DOWN', 'KEY_UP'] &&
+          request.resource.data.status == 'QUEUED' &&
+          request.resource.data.issuedAt is timestamp &&
+          request.resource.data.expiresAt is timestamp &&
+          request.resource.data.expiresAt > request.time &&
+          request.resource.data.expiresAt <= request.time + duration.value(2, 'm') &&
+          (
+            (request.resource.data.type in ['KEY_DOWN', 'KEY_UP'] &&
+              request.resource.data.key in ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ENTER', 'BACK', 'OPTIONS', 'PS']) ||
+            (request.resource.data.type in ['WAKE', 'REST_MODE'] &&
+              !('key' in request.resource.data.keys()))
+          );
+        allow read: if signedIn() && (
+          resource.data.requestedBy == request.auth.uid ||
+          (resource.data.agentUid == request.auth.uid && hasRemoteAgent(shopId, request.auth.uid))
+        );
+        allow update: if signedIn() &&
+          resource.data.agentUid == request.auth.uid &&
+          hasRemoteAgent(shopId, request.auth.uid) &&
+          resource.data.status == 'QUEUED' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'resultMessage']) &&
+          request.resource.data.status in ['RUNNING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'UNKNOWN'];
         allow delete: if isOwner(shopId);
       }
 
