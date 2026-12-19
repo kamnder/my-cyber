@@ -54,3 +54,20 @@ The browser UI must call a separately running, authenticated local bridge on the
 
 - https://github.com/dhleong/ps4-waker
 - Package version documented upstream: 1.10.1
+
+
+## Android feasibility gate (2026-12-19)
+
+Do not assume that the existing Vercel PWA can act as the PS4 LAN bridge.
+
+- The documented `ps4-waker` registration flow needs a listener on TCP port 987. Android applications normally cannot bind privileged ports below 1024 without elevated privileges.
+- A community Termux walkthrough uses `tsu` for this registration step. That is a root-dependent path and is **not** an acceptable default for an ordinary, unrooted shop phone.
+- Do not ask the owner to install PlayStation Second Screen, Momiji, or another separate remote app as a prerequisite for the MY CYBER feature.
+- Android-native projects such as Chiaki demonstrate that PS4 registration and wake-up can be implemented on Android, but Chiaki is a Remote Play client, not a drop-in HTTP API for the `ps4-waker` directional remote commands. Do not claim it provides the required embedded remote without a verified adapter.
+- The next implementation decision is therefore a MY CYBER-owned Android-side bridge/companion (phone only, not a tablet hub) or a proven no-root local protocol implementation. Keep the existing web dashboard as the control UI, but expose controls as unavailable until a real bridge reports paired/online.
+- Do not store PSN credentials, PS4 registration credentials, or pairing PINs in Firestore, browser storage, GitHub, or Vercel.
+- Before writing the bridge, prove on an ordinary unrooted Android phone that pairing works, then verify wake, status, supported keys, and Rest Mode. No APK build or Vercel deployment is authorized by this document update.
+
+## Current implementation status
+
+The repository currently contains this integration specification only. The PS4 remote UI, Android bridge, pairing flow, and live command transport have **not** been implemented. Keep that distinction explicit in the UI and release notes.
