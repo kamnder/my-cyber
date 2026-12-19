@@ -27,6 +27,37 @@ set(FETCHCONTENT_SOURCE_DIR_MBEDTLS "${CHIAKI_UPSTREAM_DIR}/third-party/mbedtls"
 set(FETCHCONTENT_SOURCE_DIR_JSON-C "${CHIAKI_UPSTREAM_DIR}/third-party/json-c" CACHE PATH "" FORCE)
 set(FETCHCONTENT_SOURCE_DIR_MINIUPNPC "${CHIAKI_UPSTREAM_DIR}/third-party/miniupnp" CACHE PATH "" FORCE)
 
+
+# Apply the narrowly scoped MY CYBER control-only patch to the exact pinned
+# Chiaki submodule. Make configuration idempotent when CMake regenerates.
+find_package(Git REQUIRED)
+set(CHIAKI_CONTROL_ONLY_PATCH "${CMAKE_CURRENT_LIST_DIR}/../../../../../patches/chiaki-control-only.patch")
+execute_process(
+    COMMAND ${GIT_EXECUTABLE} -C "${CHIAKI_UPSTREAM_DIR}" apply --reverse --check "${CHIAKI_CONTROL_ONLY_PATCH}"
+    RESULT_VARIABLE CHIAKI_PATCH_ALREADY_APPLIED
+    OUTPUT_QUIET ERROR_QUIET
+)
+if(NOT CHIAKI_PATCH_ALREADY_APPLIED EQUAL 0)
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} -C "${CHIAKI_UPSTREAM_DIR}" apply --check "${CHIAKI_CONTROL_ONLY_PATCH}"
+        RESULT_VARIABLE CHIAKI_PATCH_CHECK
+        OUTPUT_VARIABLE CHIAKI_PATCH_CHECK_OUT
+        ERROR_VARIABLE CHIAKI_PATCH_CHECK_ERR
+    )
+    if(NOT CHIAKI_PATCH_CHECK EQUAL 0)
+        message(FATAL_ERROR "MY CYBER Chiaki control-only patch does not match the pinned upstream source: ${CHIAKI_PATCH_CHECK_OUT}${CHIAKI_PATCH_CHECK_ERR}")
+    endif()
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} -C "${CHIAKI_UPSTREAM_DIR}" apply "${CHIAKI_CONTROL_ONLY_PATCH}"
+        RESULT_VARIABLE CHIAKI_PATCH_APPLY
+        OUTPUT_VARIABLE CHIAKI_PATCH_APPLY_OUT
+        ERROR_VARIABLE CHIAKI_PATCH_APPLY_ERR
+    )
+    if(NOT CHIAKI_PATCH_APPLY EQUAL 0)
+        message(FATAL_ERROR "Failed to apply MY CYBER Chiaki control-only patch: ${CHIAKI_PATCH_APPLY_OUT}${CHIAKI_PATCH_APPLY_ERR}")
+    endif()
+endif()
+
 add_subdirectory("${CHIAKI_UPSTREAM_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-core")
 
 add_library(mycyber-ps4 SHARED chiaki_bridge.cpp)
