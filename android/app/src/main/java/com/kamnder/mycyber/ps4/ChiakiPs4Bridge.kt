@@ -20,42 +20,14 @@ class ChiakiPs4Bridge(
     override fun discover(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
         worker.execute {
             val result = runCatching {
-                val payload = JSONObject(NativePs4Engine.nativeDiscover(discoveryTimeoutMs))
-                if (!payload.optBoolean("ok", false)) {
-                    Ps4OperationResult<List<Ps4Console>>(
-                        Ps4OperationState.FAILED,
-                        message = payload.optString("error", "discovery_failed")
-                    )
-                } else {
-                    val consolesJson = payload.optJSONArray("consoles")
-                    val consoles = buildList {
-                        if (consolesJson != null) {
-                            for (index in 0 until consolesJson.length()) {
-                                val item = consolesJson.optJSONObject(index) ?: continue
-                                val host = item.optString("host").trim()
-                                if (host.isEmpty()) continue
-                                val hostId = item.optString("hostId").trim()
-                                val name = item.optString("name").trim().ifEmpty { "PlayStation 4" }
-                                add(
-                                    Ps4Console(
-                                        id = hostId.ifEmpty { host },
-                                        name = name,
-                                        host = host,
-                                        isStandby = item.optString("state") == "STANDBY"
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    Ps4OperationResult(Ps4OperationState.SUCCEEDED, value = consoles)
-                }
+                parsePs4DiscoveryPayload(NativePs4Engine.nativeDiscover(discoveryTimeoutMs))
             }.getOrElse {
                 Ps4OperationResult<List<Ps4Console>>(
                     Ps4OperationState.FAILED,
                     message = it.message ?: "native_discovery_unavailable"
                 )
             }
-            callback(result)
+            runCatching { callback(result) }
         }
     }
 
@@ -86,4 +58,37 @@ class ChiakiPs4Bridge(
 
     private fun <T> notImplemented(reason: String) =
         Ps4OperationResult<T>(Ps4OperationState.NOT_IMPLEMENTED, message = reason)
+}
+
+/** Pure parser so native discovery responses can be validated without a physical console. */
+internal fun parsePs4DiscoveryPayload(payload: String): Ps4OperationResult<List<Ps4Console>> {
+    val root = JSONObject(payload)
+    if (!root.optBoolean("ok", false)) {
+        return Ps4OperationResult(
+            Ps4OperationState.FAILED,
+            message = root.optString("error").ifBlank { "discovery_failed" }
+        )
+    }
+
+    val consolesJson = root.optJSONArray("consoles")
+    val consoles = buildList {
+        if (consolesJson != null) {
+            for (index in 0 until consolesJson.length()) {
+                val item = consolesJson.optJSONObject(index) ?: continue
+                val host = item.optString("host").trim()
+                if (host.isEmpty()) continue
+                val hostId = item.optString("hostId").trim()
+                val name = item.optString("name").trim().ifEmpty { "PlayStation 4" }
+                add(
+                    Ps4Console(
+                        id = hostId.ifEmpty { host },
+                        name = name,
+                        host = host,
+                        isStandby = item.optString("state") == "STANDBY"
+                    )
+                )
+            }
+        }
+    }
+    return Ps4OperationResult(Ps4OperationState.SUCCEEDED, value = consoles)
 }
