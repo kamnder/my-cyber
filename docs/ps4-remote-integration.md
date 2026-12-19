@@ -121,3 +121,19 @@ No PS4 PIN, account ID, registration secret, or console credential is accepted o
 ### Device feasibility note
 
 Android 13 by itself does not prove that the required low TCP port can be bound. Recent Android kernels may relax privileged-port restrictions only under additional kernel and Google Play System Update conditions; this must be checked on the actual POCO M4 Pro 4G before choosing the registration implementation. Do not root or flash the user's phone to satisfy this integration.
+
+
+## Superseding correction: Chiaki port and integration findings (2026-12-19)
+
+The earlier statement that Chiaki Android registration inherits the `ps4-waker` TCP port-987 listener requirement was incorrect. Do not apply that requirement to Chiaki.
+
+Reviewed Momiji/Chiaki source shows:
+- PS4 discovery sends to UDP port 987 on the console.
+- Chiaki defines its local discovery listener range as UDP 9303–9319.
+- The native Chiaki engine exposes registration and wake-up APIs.
+- Momiji's RestModeRequest opens a short Remote Play session, sends `gotoBed()`, then disconnects after a short delay.
+- Controller key input is part of a Remote Play session; this does not establish an independent standalone remote-key protocol.
+
+The POCO kernel 4.19.191 is therefore not, by itself, a reason to reject Chiaki's Android path or demand Root. Actual compatibility still requires a build and a test on the owner's phone and PS4.
+
+Detailed source review and the integration plan are recorded in `docs/chiaki-android-integration-study.md`.
