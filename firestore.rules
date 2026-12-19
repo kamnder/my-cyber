@@ -11,7 +11,12 @@ service cloud.firestore {
     }
     function canAccessShop(shopId) { return isOwner(shopId) || isMember(shopId); }
     function hasRemoteAgent(shopId, agentUid) {
-      return exists(/databases/$(database)/documents/shops/$(shopId)/remoteAgents/$(agentUid));
+      return exists(/databases/$(database)/documents/shops/$(shopId)/remoteAgents/$(agentUid)) &&
+        get(/databases/$(database)/documents/shops/$(shopId)/remoteAgents/$(agentUid)).data.enabled == true;
+    }
+    function isPs4Device(shopId, deviceId) {
+      return exists(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)) &&
+        get(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)).data.deviceType == 'PS4';
     }
 
     match /shops/{shopId} {
@@ -64,6 +69,7 @@ service cloud.firestore {
           ]) &&
           request.resource.data.commandId == commandId &&
           request.resource.data.deviceId is string &&
+          isPs4Device(shopId, request.resource.data.deviceId) &&
           request.resource.data.agentUid is string &&
           hasRemoteAgent(shopId, request.resource.data.agentUid) &&
           request.resource.data.requestedBy == request.auth.uid &&
