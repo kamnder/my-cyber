@@ -24,7 +24,7 @@ The URL must be HTTPS. Do not place Firebase admin credentials, PS4 PINs, or reg
 
 ## PS4 native integration
 
-The researched upstream is Momiji/Chiaki 1.1.9 at commit `43f64532be0363c9281116084dfce0eb4f049eec`. Its controller keys require a live Remote Play session; Rest Mode is also requested through a connected session. Its Android streaming build includes audio/video/haptics components, so a smaller first-party JNI adapter and a clean dependency build must be proven before integration.
+The researched upstream is Momiji/Chiaki 1.1.9 at commit `43f64532be0363c9281116084dfce0eb4f049eec`. Its controller keys require a live Remote Play session; Rest Mode is also requested through a connected session. The Chiaki C core has an audio/video-disabled mode, but Momiji's Android Kotlin/JNI wrapper does not expose it and unconditionally initializes media decoder/output objects. A first-party MY CYBER JNI adapter must expose the core flag and omit unused media objects, then pass a clean build and real-device tests before integration.
 
 See `../docs/chiaki-android-build-feasibility.md` and `../docs/ps4-remote-integration.md`.
 
