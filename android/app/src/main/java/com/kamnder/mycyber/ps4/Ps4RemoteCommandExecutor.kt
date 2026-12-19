@@ -52,28 +52,39 @@ class Ps4RemoteCommandExecutor(
                         Ps4RemoteCommandStatus.FAILED,
                         result.message ?: "وظيفة التحكم غير متاحة حالياً."
                     )
-                Ps4OperationState.UNKNOWN, Ps4OperationState.PENDING ->
+                Ps4OperationState.UNKNOWN ->
                     finish(
                         command,
                         Ps4RemoteCommandStatus.UNKNOWN,
                         result.message ?: "لم يصل تأكيد نهائي من محرك PS4."
                     )
+                Ps4OperationState.PENDING -> Unit
             }
         }
 
-        when (command.type) {
-            Ps4RemoteCommandType.WAKE -> bridge.wake(command.deviceId, callback)
-            Ps4RemoteCommandType.REST_MODE -> bridge.requestRestMode(command.deviceId, callback)
-            Ps4RemoteCommandType.KEY_DOWN, Ps4RemoteCommandType.KEY_UP -> {
-                val key = command.key ?: run {
-                    finish(command, Ps4RemoteCommandStatus.FAILED, "زر التحكم غير محدد.")
-                    return
+        try {
+            when (command.type) {
+                Ps4RemoteCommandType.WAKE -> bridge.wake(command.deviceId, callback)
+                Ps4RemoteCommandType.REST_MODE -> bridge.requestRestMode(command.deviceId, callback)
+                Ps4RemoteCommandType.KEY_DOWN, Ps4RemoteCommandType.KEY_UP -> {
+                    val key = command.key ?: run {
+                        finish(command, Ps4RemoteCommandStatus.FAILED, "زر التحكم غير محدد.")
+                        return
+                    }
+                    bridge.sendKey(
+                        command.deviceId,
+                        key,
+                        command.type == Ps4RemoteCommandType.KEY_DOWN,
+                        callback
+                    )
                 }
-                bridge.sendKey(
-                    command.deviceId,
-                    key,
-                    command.type == Ps4RemoteCommandType.KEY_DOWN,
-                    callback
+            }
+        } catch (error: Exception) {
+            if (callbackCompleted.compareAndSet(false, true)) {
+                finish(
+                    command,
+                    Ps4RemoteCommandStatus.FAILED,
+                    error.message ?: "تعذر بدء عملية التحكم."
                 )
             }
         }
