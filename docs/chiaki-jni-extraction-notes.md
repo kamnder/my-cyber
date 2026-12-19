@@ -66,15 +66,34 @@ This means a submodule pointer alone is not a reproducible native build. Before 
 - Native callbacks must be marshalled safely to the Android main thread before updating WebView UI.
 - Registration keys, PSN account identifiers and PINs must never be written to logs, Firestore, Vercel, or WebView storage.
 
-## Current MY CYBER status
+## Current MY CYBER status (updated 2026-12-20)
 
-The Kotlin `Ps4Bridge` interface remains an honest contract backed by `UnavailablePs4Bridge`. No native library, JNI adapter, registration flow, socket discovery, or working remote command has been integrated yet.
+The initial native build boundary and a MY CYBER-owned JNI discovery adapter are now present:
 
-## Exit criteria for the next implementation batch
+- `android/app/src/main/cpp/CMakeLists.txt` builds the pinned Chiaki protocol core and `mycyber-ps4` shared library.
+- `chiaki_bridge.cpp` performs bounded PS4-only SRCH discovery and returns structured JSON. It does not register, wake, start Remote Play, send controller input, or request Rest Mode.
+- `NativePs4Engine.kt` exposes native core status and discovery; `ChiakiPs4Bridge.kt` wraps discovery on a worker thread and parses results.
+- Kotlin parser tests cover valid results, malformed entries, failed native responses and malformed JSON.
+- GitHub Actions run 104 passed validation, Android host unit tests and Android native core build.
 
-- Complete source snapshot with all submodule gitlink SHAs recorded.
-- License inventory for Chiaki and every selected dependency.
-- A compiling minimal native library target.
-- A compiling MY CYBER JNI adapter with unit-level lifecycle tests.
-- On-device tests on an unrooted Android phone: discovery, registration, wake, Remote Play control input, key release, and Rest Mode.
-- Only then wire the origin-restricted WebView bridge and dashboard controls.
+The bridge is not yet connected to the WebView, Firebase command listener, or an Android foreground service. The Firebase Android configuration still requires a real Android app registration ID; the web app ID is not interchangeable. The command executor currently receives NOT_IMPLEMENTED for pairing, wake, controller input and Rest Mode because those transports are not complete.
+
+A CI pass proves compilation and automated tests only. It does not prove discovery on a physical LAN, successful registration, a connected Remote Play session, or actual console standby.
+
+## Next implementation batch: control-only Remote Play
+
+1. Extract the minimal registration and Remote Play lifecycle into a MY CYBER-owned JNI adapter using the pinned public Chiaki APIs; do not copy the full Momiji Android media JNI layer.
+2. Implement the source-level control-only patch described above. Preserve STREAMINFOACK, CONTROLLERCONNECTION, Takion connect/BANG/ECDH, controller feedback, heartbeat and disconnect while avoiding media receiver allocation and Android media objects.
+3. Add native lifecycle tests and Kotlin tests for registration state, connection transitions, key down/up pairing, release-all on cancellation/background/disconnect, timeout and disposal.
+4. Keep wake and Rest Mode disabled until registration credentials are safely stored locally and the short-session Rest Mode flow is implemented.
+5. Only after the native flows are complete, add an authenticated Android host coordinator/foreground service. It must bind the listener to the signed-in member UID and selected shop, stop on sign-out, and never acknowledge success before the native operation reports completion.
+6. Only then add the origin-restricted WebView bridge and dashboard controls.
+
+## Exit criteria before enabling remote controls
+
+- Reproducible native build with pinned submodule/dependency revisions and license notices.
+- Registration and Remote Play lifecycle compile and pass automated tests.
+- Control-only mode creates no Android audio/video decoder, output or microphone objects.
+- On-device tests on an unrooted Android host: PS4 discovery, registration, connected event, press/release, release-all, Rest Mode and clean disconnect.
+- Security review of local credential storage, Firebase command authorization/expiry, foreground-service lifecycle and WebView origin checks.
+- No UI or cloud path may advertise a function as available while its native bridge returns NOT_IMPLEMENTED.
