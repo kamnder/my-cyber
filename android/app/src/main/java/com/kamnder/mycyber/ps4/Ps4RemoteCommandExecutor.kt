@@ -3,56 +3,55 @@ package com.kamnder.mycyber.ps4
 /**
  * Executes claimed cloud envelopes through the first-party bridge contract.
  *
- * This deliberately does not mark a command successful when the bridge is unavailable,
- * pending, or ambiguous. The currently shipped UnavailablePs4Bridge therefore records
- * a truthful FAILED result and performs no LAN operation.
+ * Store failures are surfaced to the host instead of being silently discarded. A failed
+ * claim is not treated as a console failure and is never followed by a native operation.
  */
 class Ps4RemoteCommandExecutor(
     private val store: FirebasePs4RemoteCommandStore,
     private val bridge: Ps4Bridge,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val onStoreError: (Exception) -> Unit = {}
 ) {
     fun execute(command: FirebasePs4RemoteCommandStore.PendingCommand) {
-        val envelope = command.toEnvelope()
-        val validationError = envelope.validate(nowMillis())
+        val validationError = command.toEnvelope().validate(nowMillis())
         if (validationError != null) {
-            store.finish(command, Ps4RemoteCommandStatus.EXPIRED, validationError)
+            finish(
+                command,
+                if (command.expiresAtMillis <= nowMillis()) {
+                    Ps4RemoteCommandStatus.EXPIRED
+                } else {
+                    Ps4RemoteCommandStatus.FAILED
+                },
+                validationError
+            )
             return
         }
 
         store.claim(command)
             .addOnSuccessListener { claimed ->
-                if (!claimed) return@addOnSuccessListener
-                dispatch(command)
+                if (claimed) dispatch(command)
             }
-            .addOnFailureListener { error ->
-                // A failed claim is not an execution failure; do not touch the console.
-                store.finish(
-                    command,
-                    Ps4RemoteCommandStatus.UNKNOWN,
-                    "تعذر تأكيد حجز الأمر بأمان: ${error.message.orEmpty()}"
-                )
-            }
+            .addOnFailureListener(onStoreError)
     }
 
     private fun dispatch(command: FirebasePs4RemoteCommandStore.PendingCommand) {
         if (command.expiresAtMillis <= nowMillis()) {
-            store.finish(command, Ps4RemoteCommandStatus.EXPIRED, "انتهت صلاحية الأمر قبل التنفيذ.")
+            finish(command, Ps4RemoteCommandStatus.EXPIRED, "انتهت صلاحية الأمر قبل التنفيذ.")
             return
         }
 
         val callback: (Ps4OperationResult<Unit>) -> Unit = { result ->
             when (result.state) {
                 Ps4OperationState.SUCCEEDED ->
-                    store.finish(command, Ps4RemoteCommandStatus.SUCCEEDED, result.message)
+                    finish(command, Ps4RemoteCommandStatus.SUCCEEDED, result.message)
                 Ps4OperationState.FAILED, Ps4OperationState.NOT_IMPLEMENTED ->
-                    store.finish(
+                    finish(
                         command,
                         Ps4RemoteCommandStatus.FAILED,
                         result.message ?: "وظيفة التحكم غير متاحة حالياً."
                     )
                 Ps4OperationState.UNKNOWN, Ps4OperationState.PENDING ->
-                    store.finish(
+                    finish(
                         command,
                         Ps4RemoteCommandStatus.UNKNOWN,
                         result.message ?: "لم يصل تأكيد نهائي من محرك PS4."
@@ -65,7 +64,7 @@ class Ps4RemoteCommandExecutor(
             Ps4RemoteCommandType.REST_MODE -> bridge.requestRestMode(command.deviceId, callback)
             Ps4RemoteCommandType.KEY_DOWN, Ps4RemoteCommandType.KEY_UP -> {
                 val key = command.key ?: run {
-                    store.finish(command, Ps4RemoteCommandStatus.FAILED, "زر التحكم غير محدد.")
+                    finish(command, Ps4RemoteCommandStatus.FAILED, "زر التحكم غير محدد.")
                     return
                 }
                 bridge.sendKey(
@@ -76,5 +75,13 @@ class Ps4RemoteCommandExecutor(
                 )
             }
         }
+    }
+
+    private fun finish(
+        command: FirebasePs4RemoteCommandStore.PendingCommand,
+        status: Ps4RemoteCommandStatus,
+        message: String?
+    ) {
+        store.finish(command, status, message).addOnFailureListener(onStoreError)
     }
 }
