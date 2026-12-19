@@ -4,6 +4,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.android.gms.tasks.Task
 
 /**
  * On-site agent adapter for short-lived PS4 commands.
@@ -111,7 +112,7 @@ class FirebasePs4RemoteCommandStore(
                 }
             }
 
-    fun finish(command: PendingCommand, status: Ps4RemoteCommandStatus, message: String? = null) {
+    fun finish(command: PendingCommand, status: Ps4RemoteCommandStatus, message: String? = null): Task<Void> {
         require(status in setOf(
             Ps4RemoteCommandStatus.SUCCEEDED,
             Ps4RemoteCommandStatus.FAILED,
@@ -124,7 +125,7 @@ class FirebasePs4RemoteCommandStore(
             "completedAt" to FieldValue.serverTimestamp()
         )
         message?.take(240)?.let { updates["resultMessage"] = it }
-        firestore.collection("shops").document(command.shopId)
+        return firestore.collection("shops").document(command.shopId)
             .collection("remoteCommands").document(command.id)
             .update(updates)
     }
