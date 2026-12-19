@@ -23,6 +23,21 @@ The JNI file itself contains usable native entry points for:
 
 However, these functions are embedded in a large application JNI layer with Kotlin class-name/signature assumptions. They are not a stable standalone library API that MY CYBER can call directly.
 
+## Critical media-disabled session finding (verified against upstream source)
+
+The pinned upstream Chiaki core exposes `ChiakiConnectInfo.audio_video_disabled`. The values are defined in `lib/include/chiaki/takion.h`, including `CHIAKI_AUDIO_VIDEO_DISABLED`, and `session.c` copies this flag into the session and forwards it to Takion. Takion documents that disabled media is not processed beyond basic acknowledgement.
+
+That flag alone does **not** make the existing session path a lightweight control-only implementation:
+
+- `lib/src/streamconnection.c`, in `chiaki_stream_connection_run()`, unconditionally creates an audio receiver, haptics receiver and video receiver before connecting Takion.
+- The same function later starts the normal stream-info and feedback lifecycle.
+- Therefore merely setting `audio_video_disabled = CHIAKI_AUDIO_VIDEO_DISABLED` does not avoid the decoder/receiver allocation path in this upstream revision.
+- The upstream Momiji JNI session creation also initializes Android audio/video/haptics objects.
+
+A proper control-only extraction must first change or wrap the stream-connection lifecycle so that it does not instantiate media receivers when both media flags are disabled, while retaining the Takion control/data channel, handshake, stream-info negotiation, feedback/controller channel, heartbeat and orderly disconnect. This is a source-level modification to the AGPL-covered Chiaki-derived code, not a Gradle flag.
+
+Do not claim that this mode works until a native build and console test prove all of the following: PS4 registration, session reaches Connected, controller press/release works, Rest Mode request succeeds, and the session exits cleanly without creating Android media decoder/output objects.
+
 ## Recommended extraction boundary
 
 Create a MY CYBER-owned JNI adapter in a separate translation unit, using only the upstream public Chiaki headers and documented native functions needed for:
@@ -34,6 +49,12 @@ Create a MY CYBER-owned JNI adapter in a separate translation unit, using only t
 5. Controller state send/release, with every key-up guaranteed on cancellation, timeout, app pause and connection loss.
 
 Keep all video/audio decoding and rendering out of the first MY CYBER target only after the selected Chiaki library target is shown not to require those symbols. Do not copy the entire upstream JNI file and then delete decoder code by guesswork.
+
+## Build/dependency findings
+
+The pinned upstream root CMake configuration builds the full `lib` target and its `third-party` tree. The Chiaki core's Android CMake path is not dependency-free: the inspected CMake files include protobuf/nanopb, Jerasure/gf-complete, curl with WebSocket support, JSON-C, OpenSSL/mbedTLS selection and optional Opus. Some dependencies are fetched by CMake at configure time; others are expected as submodules.
+
+This means a submodule pointer alone is not a reproducible native build. Before enabling Gradle `externalNativeBuild`, pin and initialize every dependency actually selected by the Android configuration, record licenses, and make CI fetch recursive submodules. Prefer disabling unused optional features only where the source dependency graph proves they are not needed; do not remove core protocol dependencies speculatively.
 
 ## Critical behavior constraints
 
