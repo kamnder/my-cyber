@@ -3,8 +3,9 @@ package com.kamnder.mycyber.ps4
 /**
  * First-party MY CYBER PS4 transport contract.
  *
- * This is an API contract only. The Chiaki/JNI implementation is not integrated yet.
- * Implementations must report real native acknowledgements; never infer success from send().
+ * The Android adapter currently implements bounded PS4 discovery through Chiaki/JNI.
+ * Pairing, wake, active Remote Play input and Rest Mode remain unavailable until their
+ * complete native flows are implemented. Never infer success from a queued command or send().
  */
 interface Ps4Bridge {
     fun status(consoleId: String): Ps4BridgeStatus
