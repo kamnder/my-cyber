@@ -1,8 +1,10 @@
 package com.kamnder.mycyber.ps4
 
 /**
- * Internal native build probe. This is deliberately not connected to the UI or
- * Ps4Bridge: linking the core is not proof that PS4 commands work.
+ * JNI boundary for the pinned Chiaki protocol core.
+ *
+ * nativeDiscover() performs a bounded PS4 SRCH broadcast/listen cycle and returns
+ * a JSON result. It does not pair, wake, or send controller input.
  */
 internal object NativePs4Engine {
     init {
@@ -10,4 +12,7 @@ internal object NativePs4Engine {
     }
 
     external fun nativeCoreStatus(): String
+
+    /** timeoutMs is clamped natively to 500..5000 ms. Call from a worker thread. */
+    external fun nativeDiscover(timeoutMs: Int = 2500): String
 }
