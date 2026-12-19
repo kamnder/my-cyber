@@ -21,11 +21,11 @@ A Git submodule reference is pinned at `third_party/momiji-chiaki-reference` to 
 
 ## Build-size and dependency reality
 
-The upstream Android CMake target currently compiles a 55 KB JNI translation unit plus video decoder, audio decoder/output, haptics output, logging, and Oboe. That is the full streaming client path, not a small remote-control library.
+The upstream Android CMake target currently compiles a 55 KB JNI translation unit plus video decoder, audio decoder/output, haptics output, logging, and Oboe. Its JNI sessionCreate path unconditionally initializes the video decoder, audio decoder, audio output, and haptics output. The upstream Kotlin ConnectInfo also does not expose the C core's audio_video_disabled flag. That is the full streaming client path, not a ready-made lightweight remote-control library.
 
 The root Chiaki CMake project adds the third-party tree and Chiaki core library. Its options show dependencies/features including Opus, mbedTLS or OpenSSL, curl with WebSocket support, nanopb, Jerasure/gf-complete, JSON-C and optional miniupnp; the pinned repository also declares Oboe and other submodules. Therefore simply copying the Android CMake file would pull in a larger stack than MY CYBER needs.
 
-A first-party MY CYBER JNI adapter may be able to omit the upstream Android audio/video/haptics output layer, but it still needs the Chiaki core protocol pieces and their real dependency graph. Do not claim a minimal native binary until a clean Android NDK build proves it.
+The Chiaki C core has a CHIAKI_AUDIO_VIDEO_DISABLED mode, passed through ChiakiConnectInfo.audio_video_disabled into the Takion stream layer; the stream layer documents that disabled media is not processed beyond basic acknowledgement. However, Momiji's existing JNI wrapper does not expose this flag and still allocates Android audio/video/haptics decoder/output objects. A first-party MY CYBER JNI adapter could investigate using the core disable flag and omitting those Android media objects, but it must also preserve the control-channel/session lifecycle and be validated against a real PS4. Do not claim a lightweight control-only session until a clean Android NDK build and device test prove it.
 
 ## Licensing gate
 
