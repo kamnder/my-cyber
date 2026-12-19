@@ -1,12 +1,9 @@
 package com.kamnder.mycyber.ps4
 
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
-import java.util.Date
 
 /**
  * On-site agent adapter for short-lived PS4 commands.
@@ -61,7 +58,6 @@ class FirebasePs4RemoteCommandStore(
         return firestore.collection("shops").document(shopId)
             .collection("remoteCommands")
             .whereEqualTo("agentUid", uid)
-            .orderBy("issuedAt", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error)
