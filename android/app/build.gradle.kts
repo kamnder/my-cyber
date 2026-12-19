@@ -20,6 +20,7 @@ android {
             }
         }
         buildConfigField("String", "MY_CYBER_URL", "\"" + (providers.gradleProperty("MY_CYBER_URL").orNull ?: "") + "\"")
+        buildConfigField("String", "FIREBASE_ANDROID_APP_ID", "\"" + (providers.gradleProperty("FIREBASE_ANDROID_APP_ID").orNull ?: "") + "\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
