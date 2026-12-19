@@ -72,7 +72,7 @@ class UnavailablePs4Bridge : Ps4Bridge {
 
     override fun pair(
         console: Ps4Console,
-        pin: Int,
+        pin: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     ) = callback(unavailable())
 
