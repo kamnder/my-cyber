@@ -42,7 +42,13 @@ class Ps4RemoteCommandExecutor(
             return
         }
 
+        val callbackCompleted = java.util.concurrent.atomic.AtomicBoolean(false)
         val callback: (Ps4OperationResult<Unit>) -> Unit = callback@{ result ->
+            if (result.state == Ps4OperationState.PENDING) return@callback
+            if (!callbackCompleted.compareAndSet(false, true)) {
+                android.util.Log.w("MY_CYBER_PS4", "Ignoring duplicate native callback for ${command.id}")
+                return@callback
+            }
             when (result.state) {
                 Ps4OperationState.SUCCEEDED ->
                     finish(command, Ps4RemoteCommandStatus.SUCCEEDED, result.message)
