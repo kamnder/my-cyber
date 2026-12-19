@@ -89,6 +89,20 @@ A CI pass proves compilation and automated tests only. It does not prove discove
 5. Only after the native flows are complete, add an authenticated Android host coordinator/foreground service. It must bind the listener to the signed-in member UID and selected shop, stop on sign-out, and never acknowledge success before the native operation reports completion.
 6. Only then add the origin-restricted WebView bridge and dashboard controls.
 
+## Control-only source audit (pinned upstream)
+
+The pinned Chiaki source was re-read directly at the recorded Momiji commit. The control-only patch has a concrete, bounded scope:
+
+- `ChiakiDisableAudioVideo` is a bitmask: audio-disabled is bit 0, video-disabled is bit 1, and both-disabled is value 3. MY CYBER must set both bits for this mode.
+- `chiaki_stream_connection_run()` currently allocates audio, haptics and video receivers before Takion connects. In control-only mode all three allocations must be skipped, while the normal media path remains unchanged for non-control-only sessions.
+- `stream_connection_takion_data_expect_streaminfo()` currently binds protobuf decode callbacks for the audio header and video resolutions, then dereferences both receivers. The control-only decoder must still validate the outer STREAMINFO message, but must not decode/setup media; it must still send STREAMINFOACK and CONTROLLERCONNECTION. It must skip microphone enablement because no microphone/audio path is created.
+- `stream_connection_takion_av()` currently decrypts then unconditionally dispatches to a receiver. For control-only, AV packets should be safely discarded after required protocol handling; no null receiver may be dereferenced.
+- Cleanup labels currently call receiver-free functions unconditionally. Each free must be guarded for a non-null receiver, including partial initialization failures.
+- Feedback sender initialization, CONNECTED event, controller-state updates, heartbeat, disconnect handling, Takion handshake and cryptographic setup remain required. The MY CYBER controller layer must still guarantee release-all on every exit path.
+- The current LaunchSpec uses the selected video profile. Keep a valid protocol profile even though local media receivers are disabled; do not set a zero/invalid profile as a shortcut.
+
+This audit is source inspection, not proof of a working control-only session. Implement the patch as a narrowly scoped, reproducible patch against the pinned submodule revision, and add regression tests for both ordinary media mode and control-only mode before wiring it into the app.
+
 ## Exit criteria before enabling remote controls
 
 - Reproducible native build with pinned submodule/dependency revisions and license notices.
