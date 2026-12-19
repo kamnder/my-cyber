@@ -9,10 +9,8 @@ import com.google.android.gms.tasks.Task
 /**
  * On-site agent adapter for short-lived PS4 commands.
  *
- * The authenticated Firebase UID is the agent identity. The listener is scoped to one
- * shop and only queries documents addressed to that UID, matching the Firestore rules.
- * This class does not execute PS4 operations; callers must claim, execute through the
- * native bridge, then finish only after receiving a real native result.
+ * The authenticated Firebase UID is the agent identity. Invalid queued envelopes are
+ * terminally rejected instead of being silently left in the queue.
  */
 class FirebasePs4RemoteCommandStore(
     private val firestore: FirebaseFirestore,
@@ -29,7 +27,7 @@ class FirebasePs4RemoteCommandStore(
         val issuedAtMillis: Long,
         val expiresAtMillis: Long
     ) {
-        fun toEnvelope(): Ps4RemoteCommandEnvelope = Ps4RemoteCommandEnvelope(
+        fun toEnvelope() = Ps4RemoteCommandEnvelope(
             commandId = id,
             shopId = shopId,
             deviceId = deviceId,
@@ -66,29 +64,55 @@ class FirebasePs4RemoteCommandStore(
                 }
                 snapshot?.documents.orEmpty().forEach { doc ->
                     if (doc.getString("status") != "QUEUED") return@forEach
+
                     val type = doc.getString("type")?.let {
                         runCatching { Ps4RemoteCommandType.valueOf(it) }.getOrNull()
-                    } ?: return@forEach
-                    val key = doc.getString("key")?.let {
+                    }
+                    if (type == null) {
+                        rejectQueued(shopId, doc.id, "نوع الأمر غير معروف.", onError)
+                        return@forEach
+                    }
+
+                    val rawKey = doc.get("key")
+                    val key = if (rawKey == null) null else (rawKey as? String)?.let {
                         runCatching { Ps4RemoteKey.valueOf(it) }.getOrNull()
                     }
-                    val issuedAt = doc.getTimestamp("issuedAt")?.toDate()?.time ?: return@forEach
-                    val expiresAt = doc.getTimestamp("expiresAt")?.toDate()?.time ?: return@forEach
+                    if (rawKey != null && key == null) {
+                        rejectQueued(shopId, doc.id, "زر التحكم غير صالح.", onError)
+                        return@forEach
+                    }
+
+                    val issuedAt = doc.getTimestamp("issuedAt")?.toDate()?.time
+                    val expiresAt = doc.getTimestamp("expiresAt")?.toDate()?.time
+                    val deviceId = doc.getString("deviceId")
+                    val requestedBy = doc.getString("requestedBy")
+                    if (issuedAt == null || expiresAt == null ||
+                        deviceId.isNullOrBlank() || requestedBy.isNullOrBlank()) {
+                        rejectQueued(shopId, doc.id, "بيانات الأمر ناقصة أو غير صالحة.", onError)
+                        return@forEach
+                    }
+
                     val command = PendingCommand(
                         id = doc.id,
                         shopId = shopId,
-                        deviceId = doc.getString("deviceId") ?: return@forEach,
-                        agentUid = doc.getString("agentUid") ?: return@forEach,
-                        requestedBy = doc.getString("requestedBy") ?: return@forEach,
+                        deviceId = deviceId,
+                        agentUid = uid,
+                        requestedBy = requestedBy,
                         type = type,
                         key = key,
                         issuedAtMillis = issuedAt,
                         expiresAtMillis = expiresAt
                     )
-                    if (command.toEnvelope().validate(System.currentTimeMillis()) == null) {
+                    val validationError = command.toEnvelope().validate(System.currentTimeMillis())
+                    if (validationError == null) {
                         onCommand(command)
                     } else {
-                        expire(command)
+                        val status = if (expiresAt <= System.currentTimeMillis()) {
+                            Ps4RemoteCommandStatus.EXPIRED
+                        } else {
+                            Ps4RemoteCommandStatus.FAILED
+                        }
+                        finish(command, status, validationError).addOnFailureListener(onError)
                     }
                 }
             }
@@ -112,7 +136,11 @@ class FirebasePs4RemoteCommandStore(
                 }
             }
 
-    fun finish(command: PendingCommand, status: Ps4RemoteCommandStatus, message: String? = null): Task<Void> {
+    fun finish(
+        command: PendingCommand,
+        status: Ps4RemoteCommandStatus,
+        message: String? = null
+    ): Task<Void> {
         require(status in setOf(
             Ps4RemoteCommandStatus.SUCCEEDED,
             Ps4RemoteCommandStatus.FAILED,
@@ -130,9 +158,21 @@ class FirebasePs4RemoteCommandStore(
             .update(updates)
     }
 
-    private fun expire(command: PendingCommand) {
-        if (command.expiresAtMillis <= System.currentTimeMillis()) {
-            finish(command, Ps4RemoteCommandStatus.EXPIRED, "انتهت صلاحية الأمر قبل التنفيذ.")
-        }
+    private fun rejectQueued(
+        shopId: String,
+        commandId: String,
+        reason: String,
+        onError: (Exception) -> Unit
+    ) {
+        firestore.collection("shops").document(shopId)
+            .collection("remoteCommands").document(commandId)
+            .update(
+                mapOf(
+                    "status" to Ps4RemoteCommandStatus.FAILED.name,
+                    "completedAt" to FieldValue.serverTimestamp(),
+                    "resultMessage" to reason.take(240)
+                )
+            )
+            .addOnFailureListener(onError)
     }
 }
