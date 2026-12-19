@@ -71,3 +71,28 @@ Do not assume that the existing Vercel PWA can act as the PS4 LAN bridge.
 ## Current implementation status
 
 The repository currently contains this integration specification only. The PS4 remote UI, Android bridge, pairing flow, and live command transport have **not** been implemented. Keep that distinction explicit in the UI and release notes.
+
+
+## Approved product decision: one MY CYBER app
+
+The owner approved one integrated MY CYBER experience. Do not require a separate remote-control app or a tablet hub.
+
+### Product shape
+
+- Keep the existing Next.js dashboard as the MY CYBER web experience.
+- For Android phone use, package the same MY CYBER experience in a first-party Android host app (single MY CYBER installation) that exposes a narrow native PS4 bridge to the embedded dashboard.
+- The native bridge belongs to MY CYBER; it is not a separately branded app or a separate user workflow.
+- The dashboard communicates with the native host through a documented, origin-restricted JavaScript bridge. The native side owns local network sockets, device pairing, credentials, wake/standby and remote-key transport.
+- The host must keep the bridge available while MY CYBER is in use and handle Android lifecycle/network changes. Do not rely on a cloud function to reach private LAN devices.
+- Pairing credentials remain encrypted in Android Keystore-backed app-private storage. Never send credentials or PINs to Firestore, Vercel, browser storage, analytics, or logs.
+- The existing website remains usable in an ordinary browser, but PS4 controls there must show a clear “افتح تطبيق MY CYBER على الهاتف للتحكم” state until a supported local bridge is detected. Do not fake remote availability.
+
+### Protocol and implementation gate
+
+- Investigate a native Android implementation based on documented PS4 Remote Play registration/wakeup protocol or a suitable audited library. Chiaki demonstrates Android registration and wake capability, but its Remote Play client is not automatically a reusable remote-key command API. Respect its GPL licensing obligations if any code is reused; prefer a clean, separately reviewed adapter unless licensing is approved.
+- Do not bundle Momiji, Chiaki, or another third-party app as a hidden dependency. The user requested one MY CYBER app.
+- Do not assume `ps4-waker` can be run in ordinary Android without root. Its documented first registration binds TCP port 987; the Android implementation must prove an unrooted path or use a correctly implemented native protocol alternative.
+- Required supported commands for the first phase: wake, status, standby, up, down, left, right, enter, back, options, PS. Do not claim Cross/Circle/Square/Triangle unless implemented and tested.
+- Before adding automatic session hooks, pass pairing, wake, status, each key, standby, app restart, phone restart, network loss, changed PS4 IP, and duplicate-command tests on the owner's Android phone and PS4.
+- UI states must be honest: not paired, offline, connecting, command pending, awake, standby, failed/unknown. Only show success after a native execution acknowledgement.
+- No APK build, installation, Play Store publication, Vercel production deployment, or merge to main is authorized by this decision. Work stays on `feature/production-operations` until separately approved.
