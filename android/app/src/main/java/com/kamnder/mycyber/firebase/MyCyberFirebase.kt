@@ -4,7 +4,9 @@ import android.content.Context
 import com.kamnder.mycyber.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.FirebaseFirestore
 
 /**
@@ -38,4 +40,14 @@ object MyCyberFirebase {
 
     fun firestore(context: Context): FirebaseFirestore =
         FirebaseFirestore.getInstance(initialize(context))
+
+    /** Native agent sign-in uses the shop member account; passwords are never persisted here. */
+    fun signIn(context: Context, email: String, password: String): Task<AuthResult> {
+        require(email.isNotBlank() && password.isNotEmpty()) { "Email and password are required." }
+        return auth(context).signInWithEmailAndPassword(email.trim(), password)
+    }
+
+    fun signOut(context: Context) {
+        auth(context).signOut()
+    }
 }
