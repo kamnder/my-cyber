@@ -7,10 +7,32 @@ import org.junit.Test
 
 class Ps4ControllerStateTest {
     @Test
-    fun pressAndReleaseMapToDualShockBits() {
+    fun everyRemoteKeyMatchesPinnedChiakiControllerStateBit() {
+        val expected = linkedMapOf(
+            Ps4RemoteKey.ENTER to (1U shl 0),   // BUTTON_CROSS
+            Ps4RemoteKey.BACK to (1U shl 1),    // BUTTON_MOON / Circle
+            Ps4RemoteKey.LEFT to (1U shl 4),    // BUTTON_DPAD_LEFT
+            Ps4RemoteKey.RIGHT to (1U shl 5),   // BUTTON_DPAD_RIGHT
+            Ps4RemoteKey.UP to (1U shl 6),      // BUTTON_DPAD_UP
+            Ps4RemoteKey.DOWN to (1U shl 7),    // BUTTON_DPAD_DOWN
+            Ps4RemoteKey.OPTIONS to (1U shl 12),// BUTTON_OPTIONS
+            Ps4RemoteKey.PS to (1U shl 15)      // BUTTON_PS
+        )
+
+        expected.forEach { (key, mask) ->
+            val state = Ps4ControllerState()
+            assertEquals("wrong bit for $key", mask, state.press(key))
+            assertEquals("release failed for $key", 0U, state.release(key))
+        }
+    }
+
+    @Test
+    fun multipleHeldKeysComposeAndReleaseIndependently() {
         val state = Ps4ControllerState()
+        val upAndCross = (1U shl 6) or (1U shl 0)
+
         assertEquals(1U shl 6, state.press(Ps4RemoteKey.UP))
-        assertEquals((1U shl 6) or (1U shl 0), state.press(Ps4RemoteKey.ENTER))
+        assertEquals(upAndCross, state.press(Ps4RemoteKey.ENTER))
         assertEquals(1U shl 0, state.release(Ps4RemoteKey.UP))
         assertEquals(0U, state.release(Ps4RemoteKey.ENTER))
     }
