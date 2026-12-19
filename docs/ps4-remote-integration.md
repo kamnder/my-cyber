@@ -96,3 +96,13 @@ The owner approved one integrated MY CYBER experience. Do not require a separate
 - Before adding automatic session hooks, pass pairing, wake, status, each key, standby, app restart, phone restart, network loss, changed PS4 IP, and duplicate-command tests on the owner's Android phone and PS4.
 - UI states must be honest: not paired, offline, connecting, command pending, awake, standby, failed/unknown. Only show success after a native execution acknowledgement.
 - No APK build, installation, Play Store publication, Vercel production deployment, or merge to main is authorized by this decision. Work stays on `feature/production-operations` until separately approved.
+
+## Android host implementation started (2026-12-19)
+
+The repository now contains an initial native Android phone-host project under `android/`:
+
+- Gradle/Kotlin Android application skeleton (`com.kamnder.mycyber`).
+- A minimal Activity that loads only a configured HTTPS dashboard origin and blocks navigation to other origins.
+- The dashboard URL is supplied at build time with `-PMY_CYBER_URL=...`; no guessed production URL is hard-coded.
+- The host deliberately exposes no JavaScript bridge or PS4 command methods yet. Pairing, credential storage, wake/status/standby, and directional keys remain unimplemented until an unrooted Android protocol path is proven.
+- No APK was built, installed, or published. No Vercel deployment or merge to `main` was performed.
