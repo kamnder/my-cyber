@@ -148,14 +148,26 @@ class FirebasePs4RemoteCommandStore(
             Ps4RemoteCommandStatus.UNKNOWN
         )) { "A command must finish in a terminal state." }
 
-        val updates = mutableMapOf<String, Any>(
-            "status" to status.name,
-            "completedAt" to FieldValue.serverTimestamp()
-        )
-        message?.take(240)?.let { updates["resultMessage"] = it }
-        return firestore.collection("shops").document(command.shopId)
+        val reference = firestore.collection("shops").document(command.shopId)
             .collection("remoteCommands").document(command.id)
-            .update(updates)
+        return firestore.runTransaction<Void> { transaction ->
+            val current = transaction.get(reference)
+            val currentUid = auth.currentUser?.uid
+            val currentStatus = current.getString("status")
+            val canFinish = current.exists() &&
+                current.getString("agentUid") == currentUid &&
+                currentUid == command.agentUid &&
+                currentStatus in listOf("QUEUED", "RUNNING")
+            if (canFinish) {
+                val updates = mutableMapOf<String, Any>(
+                    "status" to status.name,
+                    "completedAt" to FieldValue.serverTimestamp()
+                )
+                message?.take(240)?.let { updates["resultMessage"] = it }
+                transaction.update(reference, updates)
+            }
+            null
+        }
     }
 
     private fun rejectQueued(
