@@ -19,7 +19,11 @@ interface Ps4Bridge {
 
     fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit)
 
-    /** Keys may require a short-lived Remote Play control session. */
+    /**
+     * Controller input is transported inside an active Remote Play session, not as a
+     * standalone LAN key packet. Every press must have a matching release; the native
+     * adapter must release held keys on backgrounding, timeout, disconnect and disposal.
+     */
     fun sendKey(
         consoleId: String,
         key: Ps4RemoteKey,
@@ -27,7 +31,11 @@ interface Ps4Bridge {
         callback: (Ps4OperationResult<Unit>) -> Unit
     )
 
-    /** Chiaki's implementation may establish a short background session to request Rest Mode. */
+    /**
+     * Chiaki's implementation may establish a short background Remote Play session,
+     * wait for ConnectedEvent, request Rest Mode, then disconnect. Success means the
+     * request was accepted, not that physical standby was independently verified.
+     */
     fun requestRestMode(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit)
 }
 
