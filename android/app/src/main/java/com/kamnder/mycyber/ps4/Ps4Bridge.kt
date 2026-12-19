@@ -13,7 +13,7 @@ interface Ps4Bridge {
 
     fun pair(
         console: Ps4Console,
-        pin: Int,
+        pin: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     )
 
