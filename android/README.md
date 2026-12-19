@@ -7,8 +7,9 @@ It is not the retired tablet hub and it does not create a separate remote app.
 
 - Native Android project skeleton exists.
 - The app loads only a configured HTTPS MY CYBER origin.
-- No PS4 pairing, credentials, socket transport, or remote commands are exposed yet.
-- No fake remote status is shown. Do not describe PS4 control as working until the no-root protocol and device tests pass.
+- The PS4 bridge is a safe unavailable placeholder.
+- No PS4 pairing, credentials, socket transport, Remote Play session, or remote commands are integrated yet.
+- Do not describe PS4 control as working until the native adapter builds and passes on-device tests.
 
 ## Build configuration
 
@@ -21,6 +22,12 @@ Set the approved dashboard origin with a Gradle property, for example:
 
 The URL must be HTTPS. Do not place Firebase admin credentials, PS4 PINs, or registration credentials in build configuration or source control.
 
+## PS4 native integration
+
+The researched upstream is Momiji/Chiaki 1.1.9 at commit `43f64532be0363c9281116084dfce0eb4f049eec`. Its controller keys require a live Remote Play session; Rest Mode is also requested through a connected session. Its Android streaming build includes audio/video/haptics components, so a smaller first-party JNI adapter and a clean dependency build must be proven before integration.
+
+See `../docs/chiaki-android-build-feasibility.md` and `../docs/ps4-remote-integration.md`.
+
 ## Next engineering gate
 
-Implement and test PS4 registration on an ordinary unrooted Android phone before adding any JavaScript bridge methods or live remote controls.
+Prepare the native dependency/build target and prove it compiles for Android before adding JavaScript bridge methods or live remote controls. Preserve AGPL-3.0/OpenSSL-exception and third-party license obligations.
