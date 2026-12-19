@@ -42,7 +42,7 @@ class Ps4RemoteCommandExecutor(
             return
         }
 
-        val callback: (Ps4OperationResult<Unit>) -> Unit = { result ->
+        val callback: (Ps4OperationResult<Unit>) -> Unit = callback@{ result ->
             when (result.state) {
                 Ps4OperationState.SUCCEEDED ->
                     finish(command, Ps4RemoteCommandStatus.SUCCEEDED, result.message)
