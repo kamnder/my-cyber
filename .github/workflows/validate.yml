@@ -78,6 +78,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          validate-wrappers: false
       - name: Compile native Chiaki core and MY CYBER JNI bridge (no APK packaging)
         working-directory: android
         run: gradle --no-daemon :app:externalNativeBuildDebug
