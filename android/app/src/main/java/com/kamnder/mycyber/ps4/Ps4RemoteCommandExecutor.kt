@@ -10,7 +10,9 @@ class Ps4RemoteCommandExecutor(
     private val store: FirebasePs4RemoteCommandStore,
     private val bridge: Ps4Bridge,
     private val nowMillis: () -> Long = System::currentTimeMillis,
-    private val onStoreError: (Exception) -> Unit = {}
+    private val onStoreError: (Exception) -> Unit = { error ->
+        android.util.Log.e("MY_CYBER_PS4", "Remote command state persistence failed", error)
+    }
 ) {
     fun execute(command: FirebasePs4RemoteCommandStore.PendingCommand) {
         val validationError = command.toEnvelope().validate(nowMillis())
