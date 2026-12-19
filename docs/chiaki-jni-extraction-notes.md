@@ -25,16 +25,17 @@ However, these functions are embedded in a large application JNI layer with Kotl
 
 ## Critical media-disabled session finding (verified against upstream source)
 
-The pinned upstream Chiaki core exposes `ChiakiConnectInfo.audio_video_disabled`. The values are defined in `lib/include/chiaki/takion.h`, including `CHIAKI_AUDIO_VIDEO_DISABLED`, and `session.c` copies this flag into the session and forwards it to Takion. Takion documents that disabled media is not processed beyond basic acknowledgement.
+ The pinned upstream Chiaki core exposes `ChiakiConnectInfo.audio_video_disabled`. The values are defined in `lib/include/chiaki/takion.h`, including `CHIAKI_AUDIO_VIDEO_DISABLED`, and `session.c` copies this flag into the session and forwards it to Takion.
 
-That flag alone does **not** make the existing session path a lightweight control-only implementation:
+The flag already has a useful effect in `lib/src/takion.c`: `takion_handle_packet_av()` drops video packets and ordinary audio packets when their respective disable bits are set. However, this is not yet a complete control-only implementation:
 
-- `lib/src/streamconnection.c`, in `chiaki_stream_connection_run()`, unconditionally creates an audio receiver, haptics receiver and video receiver before connecting Takion.
-- The same function later starts the normal stream-info and feedback lifecycle.
-- Therefore merely setting `audio_video_disabled = CHIAKI_AUDIO_VIDEO_DISABLED` does not avoid the decoder/receiver allocation path in this upstream revision.
-- The upstream Momiji JNI session creation also initializes Android audio/video/haptics objects.
+- `lib/src/streamconnection.c`, in `chiaki_stream_connection_run()`, unconditionally creates audio, haptics and video receiver objects before connecting Takion.
+- `stream_connection_takion_data_expect_streaminfo()` still decodes the audio header and video resolution headers, then calls the audio/video receiver setup functions.
+- `stream_connection_takion_av()` assumes receiver objects exist for any AV event. The Takion parser can still pass haptics audio packets when audio is disabled, so the callback needs an explicit null-safe/drop policy too.
+- The controller feedback sender, control protobuf handling, heartbeat and disconnect lifecycle are separate from media receivers and should be preserved.
+- The upstream Momiji JNI session creation also initializes Android audio/video/haptics objects unconditionally.
 
-A proper control-only extraction must first change or wrap the stream-connection lifecycle so that it does not instantiate media receivers when both media flags are disabled, while retaining the Takion control/data channel, handshake, stream-info negotiation, feedback/controller channel, heartbeat and orderly disconnect. This is a source-level modification to the AGPL-covered Chiaki-derived code, not a Gradle flag.
+The first MY CYBER native patch should therefore: derive a `control_only` condition from both disable bits; skip all three receiver allocations; skip media-header/resolution decoding and microphone setup while still sending STREAMINFOACK and CONTROLLERCONNECTION; make AV callbacks safely ignore media when receivers are absent; and guard cleanup for absent receivers. It must retain Takion connect, BANG/ECDH, controller feedback, heartbeat and disconnect. This is a source-level modification to the AGPL-covered Chiaki-derived code, not a Gradle flag.
 
 Do not claim that this mode works until a native build and console test prove all of the following: PS4 registration, session reaches Connected, controller press/release works, Rest Mode request succeeds, and the session exits cleanly without creating Android media decoder/output objects.
 
