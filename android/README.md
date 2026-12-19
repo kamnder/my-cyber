@@ -8,7 +8,9 @@ It is not the retired tablet hub and it does not create a separate remote app.
 - Native Android project skeleton exists.
 - The app loads only a configured HTTPS MY CYBER origin.
 - The PS4 bridge is a safe unavailable placeholder.
-- No PS4 pairing, credentials, socket transport, Remote Play session, or remote commands are integrated yet.
+- A first-party controller-state model maps supported remote keys to Chiaki DualShock 4 bit masks, releases held keys safely, and validates eight-digit pairing PINs without losing leading zeroes.
+- Unit tests cover the key masks, release behavior, and PIN validation; GitHub Actions runs these Android host unit tests.
+- No PS4 pairing, credentials, socket transport, Remote Play session, or live remote commands are integrated yet.
 - Do not describe PS4 control as working until the native adapter builds and passes on-device tests.
 
 ## Build configuration
