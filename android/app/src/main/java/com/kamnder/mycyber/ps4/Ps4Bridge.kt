@@ -1,14 +1,58 @@
 package com.kamnder.mycyber.ps4
 
 /**
- * Contract for the future phone-local PS4 transport.
+ * First-party MY CYBER PS4 transport contract.
  *
- * This interface intentionally has no command methods yet: registration and
- * command delivery have not passed the unrooted Android feasibility gate.
+ * This is an API contract only. The Chiaki/JNI implementation is not integrated yet.
+ * Implementations must report real native acknowledgements; never infer success from send().
  */
 interface Ps4Bridge {
-    fun status(): Ps4BridgeStatus
+    fun status(consoleId: String): Ps4BridgeStatus
+
+    fun discover(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit)
+
+    fun pair(
+        console: Ps4Console,
+        psnAccountId: String,
+        pin: Long,
+        callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
+    )
+
+    fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit)
+
+    /** Keys may require a short-lived Remote Play control session. */
+    fun sendKey(
+        consoleId: String,
+        key: Ps4RemoteKey,
+        pressed: Boolean,
+        callback: (Ps4OperationResult<Unit>) -> Unit
+    )
+
+    /** Chiaki's implementation may establish a short background session to request Rest Mode. */
+    fun requestRestMode(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit)
 }
+
+data class Ps4Console(
+    val id: String,
+    val name: String,
+    val host: String,
+    val isStandby: Boolean
+)
+
+data class Ps4PairedConsole(
+    val consoleId: String,
+    val displayName: String
+)
+
+enum class Ps4OperationState {
+    NOT_IMPLEMENTED, PENDING, SUCCEEDED, FAILED, UNKNOWN
+}
+
+data class Ps4OperationResult<T>(
+    val state: Ps4OperationState,
+    val value: T? = null,
+    val message: String? = null
+)
 
 sealed interface Ps4BridgeStatus {
     data object NotImplemented : Ps4BridgeStatus
@@ -20,7 +64,35 @@ sealed interface Ps4BridgeStatus {
     data class Error(val reason: String) : Ps4BridgeStatus
 }
 
-/** Safe placeholder: never claims a console is paired or reachable. */
+/** Safe placeholder: every operation reports unavailable and sends no network traffic. */
 class UnavailablePs4Bridge : Ps4Bridge {
-    override fun status(): Ps4BridgeStatus = Ps4BridgeStatus.NotImplemented
+    override fun status(consoleId: String): Ps4BridgeStatus = Ps4BridgeStatus.NotImplemented
+
+    override fun discover(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) =
+        callback(unavailable())
+
+    override fun pair(
+        console: Ps4Console,
+        psnAccountId: String,
+        pin: Long,
+        callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
+    ) = callback(unavailable())
+
+    override fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) =
+        callback(unavailable())
+
+    override fun sendKey(
+        consoleId: String,
+        key: Ps4RemoteKey,
+        pressed: Boolean,
+        callback: (Ps4OperationResult<Unit>) -> Unit
+    ) = callback(unavailable())
+
+    override fun requestRestMode(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) =
+        callback(unavailable())
+
+    private fun <T> unavailable() = Ps4OperationResult<T>(
+        state = Ps4OperationState.NOT_IMPLEMENTED,
+        message = "Chiaki native transport is not integrated"
+    )
 }
