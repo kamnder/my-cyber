@@ -16,3 +16,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  android-host-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Run MY CYBER Android host unit tests
+        working-directory: android
+        run: gradle --no-daemon :app:testDebugUnitTest
