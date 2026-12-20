@@ -21,6 +21,7 @@ struct FoundConsole {
     std::string state;
     std::string systemVersion;
     std::string hostId;
+    int target;
 };
 std::mutex foundMutex;
 // Chiaki callback state is process-global; serialize complete discovery cycles so
@@ -35,7 +36,7 @@ void onDiscovered(ChiakiDiscoveryHost *host, void *) {
     if (!host || chiaki_discovery_host_is_ps5(host)) return; // MY CYBER currently supports PS4 only.
     FoundConsole item{safe(host->host_addr), safe(host->host_name),
         safe(chiaki_discovery_host_state_string(host->state)),
-        safe(host->system_version), safe(host->host_id)};
+        safe(host->system_version), safe(host->host_id), static_cast<int>(chiaki_discovery_host_system_version_target(host))};
     if (item.host.empty()) return;
     std::lock_guard<std::mutex> lock(foundMutex);
     auto existing = std::find_if(found.begin(), found.end(), [&](const FoundConsole &v) {
@@ -115,7 +116,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeDiscover(JNIEnv *env, jobject
                  << "\",\"name\":\"" << jsonEscape(v.name)
                  << "\",\"state\":\"" << jsonEscape(v.state)
                  << "\",\"systemVersion\":\"" << jsonEscape(v.systemVersion)
-                 << "\",\"hostId\":\"" << jsonEscape(v.hostId) << "\"}";
+                 << "\",\"hostId\":\"" << jsonEscape(v.hostId) << "\",\"target\":" << v.target << "}";
         }
     }
     json << "]}";
