@@ -281,14 +281,14 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
                    (ch >= 'A' && ch <= 'F');
         });
     if (!valid) {
-        std::fill(key.begin(), key.end(), '\\0');
+        std::fill(key.begin(), key.end(), '\0');
         return env->NewStringUTF("{\"ok\":false,\"error\":\"invalid_wake_credential\"}");
     }
     errno = 0;
     char *end = nullptr;
     const unsigned long long credential = std::strtoull(key.c_str(), &end, 16);
     const bool parsed = errno == 0 && end == key.c_str() + key.size();
-    std::fill(key.begin(), key.end(), '\\0');
+    std::fill(key.begin(), key.end(), '\0');
     if (!parsed)
         return env->NewStringUTF("{\"ok\":false,\"error\":\"wake_credential_parse_failed\"}");
     ChiakiLog log;
