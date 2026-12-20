@@ -63,8 +63,8 @@ std::string jsonEscape(const std::string &value) {
     std::ostringstream out;
     for (unsigned char c : value) {
         switch (c) {
-            case '"': out << "\\\""; break;
-            case '\\': out << "\\\\"; break;
+            case '"': out << "\\""; break;
+            case '\\': out << "\\\"; break;
             case '\n': out << "\\n"; break;
             case '\r': out << "\\r"; break;
             case '\t': out << "\\t"; break;
@@ -264,13 +264,13 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
     JNIEnv *env, jobject, jstring hostValue, jstring registrationKeyValue) {
     if (!hostValue || !registrationKeyValue)
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_wake_input\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"invalid_wake_input\"}");
     const char *hostChars = env->GetStringUTFChars(hostValue, nullptr);
     const char *keyChars = env->GetStringUTFChars(registrationKeyValue, nullptr);
     if (!hostChars || !keyChars) {
         if (hostChars) env->ReleaseStringUTFChars(hostValue, hostChars);
         if (keyChars) env->ReleaseStringUTFChars(registrationKeyValue, keyChars);
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"jni_input_unavailable\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"jni_input_unavailable\"}");
     }
     std::string host(hostChars), key(keyChars);
     env->ReleaseStringUTFChars(hostValue, hostChars);
@@ -282,7 +282,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
         });
     if (!valid) {
         std::fill(key.begin(), key.end(), '\\0');
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_wake_credential\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"invalid_wake_credential\"}");
     }
     errno = 0;
     char *end = nullptr;
@@ -290,12 +290,12 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
     const bool parsed = errno == 0 && end == key.c_str() + key.size();
     std::fill(key.begin(), key.end(), '\\0');
     if (!parsed)
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"wake_credential_parse_failed\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"wake_credential_parse_failed\"}");
     ChiakiLog log;
     chiaki_log_init(&log, 0, nullptr, nullptr);
     const ChiakiErrorCode result = chiaki_discovery_wakeup(
         &log, nullptr, host.c_str(), static_cast<uint64_t>(credential), false);
     return env->NewStringUTF(result == CHIAKI_ERR_SUCCESS
-        ? "{\\"ok\\":true}"
-        : "{\\"ok\\":false,\\"error\\":\\"wake_send_failed\\"}");
+        ? "{\"ok\":true}"
+        : "{\"ok\":false,\"error\":\"wake_send_failed\"}");
 }
