@@ -73,14 +73,14 @@ service cloud.firestore {
           request.resource.data.agentUid is string &&
           hasRemoteAgent(shopId, request.resource.data.agentUid) &&
           request.resource.data.requestedBy == request.auth.uid &&
-          request.resource.data.type in ['WAKE', 'REST_MODE', 'KEY_DOWN', 'KEY_UP'] &&
+          request.resource.data.type in ['WAKE', 'REST_MODE', 'KEY_DOWN', 'KEY_UP', 'KEY_TAP'] &&
           request.resource.data.status == 'QUEUED' &&
           request.resource.data.issuedAt is timestamp &&
           request.resource.data.expiresAt is timestamp &&
           request.resource.data.expiresAt > request.time &&
           request.resource.data.expiresAt <= request.time + duration.value(2, 'm') &&
           (
-            (request.resource.data.type in ['KEY_DOWN', 'KEY_UP'] &&
+            (request.resource.data.type in ['KEY_DOWN', 'KEY_UP', 'KEY_TAP'] &&
               request.resource.data.key in ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ENTER', 'BACK', 'OPTIONS', 'PS']) ||
             (request.resource.data.type in ['WAKE', 'REST_MODE'] &&
               !('key' in request.resource.data.keys()))
