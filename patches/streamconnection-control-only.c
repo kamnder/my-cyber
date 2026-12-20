@@ -707,9 +707,17 @@ static void stream_connection_takion_data_idle(ChiakiStreamConnection *stream_co
 			 q.target_bitrate, q.upstream_bitrate,
 			 q.upstream_loss,
 			 q.disable_upstream_audio, q.rtt, q.loss);
-		stream_connection->measured_bitrate = chiaki_stream_stats_bitrate(&stream_connection->video_receiver->frame_processor.stream_stats, stream_connection->session->connect_info.video_profile.max_fps) / 1000000.0;
+		if(stream_connection->video_receiver)
+		{
+			stream_connection->measured_bitrate = chiaki_stream_stats_bitrate(&stream_connection->video_receiver->frame_processor.stream_stats, stream_connection->session->connect_info.video_profile.max_fps) / 1000000.0;
+			chiaki_stream_stats_reset(&stream_connection->video_receiver->frame_processor.stream_stats);
+		}
+		else
+		{
+			// Control-only sessions intentionally have no video receiver.
+			stream_connection->measured_bitrate = 0.0;
+		}
 		CHIAKI_LOGV(stream_connection->log, "StreamConnection measured bitrate: %.4f MBit/s", stream_connection->measured_bitrate);
-		chiaki_stream_stats_reset(&stream_connection->video_receiver->frame_processor.stream_stats);
 		break;
 	}
 	case tkproto_TakionMessage_PayloadType_CORRUPTFRAME:
@@ -970,9 +978,14 @@ static void stream_connection_takion_data_expect_streaminfo(ChiakiStreamConnecti
 
 	// TODO: do some checks?
 
-	stream_connection_send_streaminfo_ack(stream_connection);
-	
-	ChiakiErrorCode err = stream_connection_send_controller_connection(stream_connection);
+	ChiakiErrorCode err = stream_connection_send_streaminfo_ack(stream_connection);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to send streaminfo ack");
+		goto error;
+	}
+
+	err = stream_connection_send_controller_connection(stream_connection);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to send controller connection");
