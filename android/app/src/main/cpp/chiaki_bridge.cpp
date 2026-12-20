@@ -56,8 +56,8 @@ std::string jsonEscape(const std::string &value) {
     std::ostringstream out;
     for (unsigned char c : value) {
         switch (c) {
-            case '"': out << "\\""; break;
-            case '\\': out << "\\\"; break;
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
             case '\n': out << "\\n"; break;
             case '\r': out << "\\r"; break;
             case '\t': out << "\\t"; break;
@@ -219,7 +219,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     ChiakiErrorCode startError = chiaki_regist_start(&regist, &log, &info, onRegistrationEvent, &wait);
     if (startError != CHIAKI_ERR_SUCCESS) {
         std::fill(accountId.begin(), accountId.end(), 0);
-        std::fill(pin.begin(), pin.end(), '\\0');
+        std::fill(pin.begin(), pin.end(), '\0');
         return env->NewStringUTF("{\"ok\":false,\"error\":\"registration_start_failed\"}");
     }
 
@@ -232,7 +232,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     chiaki_regist_fini(&regist);
 
     std::fill(accountId.begin(), accountId.end(), 0);
-    std::fill(pin.begin(), pin.end(), '\\0');
+    std::fill(pin.begin(), pin.end(), '\0');
 
     if (!completed || !wait.success) {
         return env->NewStringUTF(completed
