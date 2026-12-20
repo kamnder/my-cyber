@@ -4,6 +4,8 @@
 #include <chiaki/discovery.h>
 #include <chiaki/log.h>
 #include <chiaki/regist.h>
+#include <cerrno>
+#include <cstdlib>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -248,11 +250,52 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     const auto &registered = wait.registered;
     std::ostringstream json;
     json << "{\"ok\":true,\"registrationKey\":\""
-         << bytesToHex(reinterpret_cast<const uint8_t *>(registered.rp_regist_key), sizeof(registered.rp_regist_key))
+         << jsonEscape(safeFixed(registered.rp_regist_key, sizeof(registered.rp_regist_key)))
          << "\",\"registrationKeyType\":" << registered.rp_key_type
          << ",\"rpKey\":\""
          << bytesToHex(registered.rp_key, sizeof(registered.rp_key)) << "\",\"serverNickname\":\""
          << jsonEscape(safeFixed(registered.server_nickname, sizeof(registered.server_nickname))) << "\",\"serverMac\":\""
          << bytesToHex(registered.server_mac, sizeof(registered.server_mac)) << "\"}";
     return env->NewStringUTF(json.str().c_str());
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
+    JNIEnv *env, jobject, jstring hostValue, jstring registrationKeyValue) {
+    if (!hostValue || !registrationKeyValue)
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_wake_input\\"}");
+    const char *hostChars = env->GetStringUTFChars(hostValue, nullptr);
+    const char *keyChars = env->GetStringUTFChars(registrationKeyValue, nullptr);
+    if (!hostChars || !keyChars) {
+        if (hostChars) env->ReleaseStringUTFChars(hostValue, hostChars);
+        if (keyChars) env->ReleaseStringUTFChars(registrationKeyValue, keyChars);
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"jni_input_unavailable\\"}");
+    }
+    std::string host(hostChars), key(keyChars);
+    env->ReleaseStringUTFChars(hostValue, hostChars);
+    env->ReleaseStringUTFChars(registrationKeyValue, keyChars);
+    const bool valid = !host.empty() && !key.empty() && key.size() <= 16 &&
+        std::all_of(key.begin(), key.end(), [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                   (ch >= 'A' && ch <= 'F');
+        });
+    if (!valid) {
+        std::fill(key.begin(), key.end(), '\\0');
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_wake_credential\\"}");
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long credential = std::strtoull(key.c_str(), &end, 16);
+    const bool parsed = errno == 0 && end == key.c_str() + key.size();
+    std::fill(key.begin(), key.end(), '\\0');
+    if (!parsed)
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"wake_credential_parse_failed\\"}");
+    ChiakiLog log;
+    chiaki_log_init(&log, 0, nullptr, nullptr);
+    const ChiakiErrorCode result = chiaki_discovery_wakeup(
+        &log, nullptr, host.c_str(), static_cast<uint64_t>(credential), false);
+    return env->NewStringUTF(result == CHIAKI_ERR_SUCCESS
+        ? "{\\"ok\\":true}"
+        : "{\\"ok\\":false,\\"error\\":\\"wake_send_failed\\"}");
 }
