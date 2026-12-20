@@ -26,7 +26,7 @@ class Ps4CredentialVault(context: Context) {
     fun save(record: Ps4RegistrationRecord) {
         require(record.consoleId.isNotBlank()) { "console_id_required" }
         require(record.host.isNotBlank()) { "console_host_required" }
-        require(record.registrationKey.isNotBlank()) { "registration_key_required" }
+        require(record.registrationKey.size == REGISTRATION_KEY_BYTES) { "registration_key_size_invalid" }
         require(record.registrationKeyType >= 0) { "registration_key_type_invalid" }
         require(record.rpKey.isNotEmpty()) { "rp_key_required" }
 
@@ -34,7 +34,7 @@ class Ps4CredentialVault(context: Context) {
             .put("consoleId", record.consoleId)
             .put("host", record.host)
             .put("displayName", record.displayName)
-            .put("registrationKey", record.registrationKey)
+            .put("registrationKey", Base64.encodeToString(record.registrationKey, Base64.NO_WRAP))
             .put("registrationKeyType", record.registrationKeyType)
             .put("rpKey", Base64.encodeToString(record.rpKey, Base64.NO_WRAP))
             .toString()
@@ -69,7 +69,7 @@ class Ps4CredentialVault(context: Context) {
             consoleId = storedId,
             host = payload.getString("host"),
             displayName = payload.optString("displayName", "PlayStation 4"),
-            registrationKey = payload.getString("registrationKey"),
+            registrationKey = Base64.decode(payload.getString("registrationKey"), Base64.NO_WRAP),
             registrationKeyType = payload.getInt("registrationKeyType"),
             rpKey = Base64.decode(payload.getString("rpKey"), Base64.NO_WRAP)
         )
@@ -107,6 +107,7 @@ class Ps4CredentialVault(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val TAG_LENGTH_BITS = 128
+        private const val REGISTRATION_KEY_BYTES = 16
     }
 }
 
@@ -114,7 +115,7 @@ data class Ps4RegistrationRecord(
     val consoleId: String,
     val host: String,
     val displayName: String,
-    val registrationKey: String,
+    val registrationKey: ByteArray,
     val registrationKeyType: Int,
     val rpKey: ByteArray
 )
