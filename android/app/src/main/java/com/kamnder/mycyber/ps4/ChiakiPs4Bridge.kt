@@ -84,7 +84,8 @@ internal fun parsePs4DiscoveryPayload(payload: String): Ps4OperationResult<List<
                         id = hostId.ifEmpty { host },
                         name = name,
                         host = host,
-                        isStandby = item.optString("state").trim().equals("standby", ignoreCase = true)
+                        isStandby = item.optString("state").trim().equals("standby", ignoreCase = true),
+                        target = item.optInt("target", 0)
                     )
                 )
             }
