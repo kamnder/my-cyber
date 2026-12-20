@@ -2,7 +2,13 @@ package com.kamnder.mycyber
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.text.InputType
 import android.view.Gravity
 import android.webkit.WebResourceRequest
@@ -17,6 +23,32 @@ import com.kamnder.mycyber.ps4.Ps4LocalRuntime
 /** First-party MY CYBER host. Firebase credentials stay in the native login flow. */
 class MainActivity : Activity() {
     private var ps4Runtime: Ps4LocalRuntime? = null
+    private var serviceBound = false
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val local = binder as? Ps4CommandService.LocalBinder ?: return
+            val runtime = local.runtime() ?: run {
+                Toast.makeText(this@MainActivity, "تعذر تهيئة اتصال PS4 المحلي.", Toast.LENGTH_LONG).show()
+                return
+            }
+            ps4Runtime = runtime
+            if (runtime.hasAuthenticatedMember()) {
+                runtime.startCommandListener {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "تعذر استقبال أوامر PS4.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } else {
+                showAgentSignIn(runtime)
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            ps4Runtime = null
+            serviceBound = false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,22 +98,18 @@ class MainActivity : Activity() {
             return
         }
 
-        val runtime = runCatching {
-            Ps4LocalRuntime(applicationContext, BuildConfig.MY_CYBER_SHOP_ID)
-        }.getOrElse {
-            Toast.makeText(this, "تعذر تهيئة اتصال المحل.", Toast.LENGTH_LONG).show()
-            return
+        val serviceIntent = Intent(this, Ps4CommandService::class.java).apply {
+            putExtra(Ps4CommandService.EXTRA_SHOP_ID, BuildConfig.MY_CYBER_SHOP_ID)
         }
-        ps4Runtime = runtime
-
-        if (runtime.hasAuthenticatedMember()) {
-            runtime.startCommandListener {
-                runOnUiThread {
-                    Toast.makeText(this, "تعذر استقبال أوامر PS4.", Toast.LENGTH_LONG).show()
-                }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
             }
-        } else {
-            showAgentSignIn(runtime)
+            serviceBound = bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر تشغيل خدمة اتصال PS4 في الخلفية.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -118,12 +146,12 @@ class MainActivity : Activity() {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                 runtime.signIn(mail, pass) { error ->
                     runOnUiThread {
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                         if (error == null) {
                             password.text?.clear()
                             dialog.dismiss()
                             Toast.makeText(this, "تم تسجيل دخول جهاز المحل.", Toast.LENGTH_SHORT).show()
                         } else {
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                             Toast.makeText(this, "تعذر تسجيل الدخول أو تشغيل استقبال الأوامر.", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -139,7 +167,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        ps4Runtime?.close()
+        if (serviceBound) {
+            unbindService(serviceConnection)
+            serviceBound = false
+        }
         ps4Runtime = null
         super.onDestroy()
     }
