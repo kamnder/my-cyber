@@ -47,5 +47,9 @@ This document records source inspection only. It is not an imported source tree,
 6. Test on a real PS4 and Android phone: discovery, pairing, wake from Rest Mode, standby request, controller press/release, reconnect, network change, app backgrounding, and timer extension/cancellation.
 7. Only after these tests pass, connect the session timer to the bridge. A session extension must cancel/defer the scheduled standby command; a new session must invalidate any old pending standby command.
 
-## Current boundary
-The MY CYBER Kotlin bridge remains an unavailable placeholder. No Chiaki source has been imported into MY CYBER, no JNI adapter has been implemented, and no Android native build or on-device test has passed. No APK or deployment has been created.
+## Current boundary (updated 2026-12-20)
+- The pinned Momiji/Chiaki source is included as a Git submodule reference and the Android CMake target now builds the Chiaki protocol core without Momiji's Android media/JNI layer.
+- MY CYBER carries a reviewed control-only variant of `lib/src/streamconnection.c` at `patches/streamconnection-control-only.c`. CMake copies this source into the pinned submodule before building. In control-only mode it skips audio, haptics and video receiver allocation, skips audio-header/video-resolution decoding and microphone setup, discards AV payloads after protocol decryption, and retains the Takion handshake, BANG/ECDH, STREAMINFOACK, CONTROLLERCONNECTION, feedback sender and heartbeat path.
+- The native JNI adapter currently exposes bounded PS4 discovery only. The Kotlin `Ps4Bridge` used by the command executor remains `UnavailablePs4Bridge`; pairing, wake, active controller session and Rest Mode are not yet connected to native Chiaki APIs.
+- GitHub Actions run `50570534456` passed all three jobs (host unit tests, native core build, validation). A follow-up control-only safety fix is committed as `654b0e4b871d1a6ae8e8561b33b4cd72b3b7a36c`; its CI run is pending/in progress.
+- These are source/build checks only. No physical PS4 pairing, wake, standby, controller input, or remote-network test has passed. No APK, production deployment, or merge to `main` has been created.
