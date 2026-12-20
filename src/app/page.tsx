@@ -230,9 +230,8 @@ export default function Home() {
       await setDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid), {
         agentUid,
         label: ps4AgentLabel.trim().slice(0, 80) || "جهاز المحل",
-        enabled: true,
-        createdAt: serverTimestamp()
-      });
+        enabled: true
+      }, { merge: true });
       setNotice("تم اعتماد جهاز Android لاستقبال أوامر PS4. تأكد أن التطبيق مسجّل بالحساب نفسه.");
     } catch (error) {
       setNotice("تعذر اعتماد جهاز Android: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
