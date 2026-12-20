@@ -6,7 +6,7 @@ package com.kamnder.mycyber.ps4
  * This contains identifiers and intent only: never console registration keys,
  * PSN account IDs, PINs, passwords, or other pairing secrets.
  */
-enum class Ps4RemoteCommandType { WAKE, REST_MODE, KEY_DOWN, KEY_UP }
+enum class Ps4RemoteCommandType { WAKE, REST_MODE, KEY_DOWN, KEY_UP, KEY_TAP }
 
 enum class Ps4RemoteCommandStatus { QUEUED, RUNNING, SUCCEEDED, FAILED, EXPIRED, UNKNOWN }
 
@@ -29,7 +29,7 @@ data class Ps4RemoteCommandEnvelope(
         if (expiresAtMillis - issuedAtMillis > MAX_COMMAND_LIFETIME_MS) {
             return "Command lifetime exceeds the allowed limit."
         }
-        val keyRequired = type == Ps4RemoteCommandType.KEY_DOWN || type == Ps4RemoteCommandType.KEY_UP
+        val keyRequired = type == Ps4RemoteCommandType.KEY_DOWN || type == Ps4RemoteCommandType.KEY_UP || type == Ps4RemoteCommandType.KEY_TAP
         if (keyRequired != (key != null)) return "Controller key does not match command type."
         return null
     }
