@@ -2,22 +2,34 @@ package com.kamnder.mycyber.ps4
 
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
- * First native-backed slice of the PS4 bridge.
- *
- * Discovery, local registration and the Chiaki PS4 wake packet are implemented.
- * Registration credentials remain in the Android Keystore-backed local vault.
- * Active Remote Play input and Rest Mode still require a live Remote Play session.
+ * Native Chiaki bridge. Controller operations use a media-disabled Remote Play
+ * session and are acknowledged only after the Connected event and native API call.
  */
 class ChiakiPs4Bridge(
     private val discoveryTimeoutMs: Int = 2500,
     private val pairingService: Ps4PairingService? = null
 ) : Ps4Bridge {
     private val worker = Executors.newSingleThreadExecutor()
+    private val remoteWorker = Executors.newSingleThreadExecutor()
+    private val controllerState = Ps4ControllerState()
 
-    override fun status(consoleId: String): Ps4BridgeStatus =
-        Ps4BridgeStatus.NotImplemented
+    @Volatile
+    private var activeConsoleId: String? = null
+
+    override fun status(consoleId: String): Ps4BridgeStatus {
+        if (activeConsoleId == consoleId) {
+            return if (NativePs4Engine.nativeSessionConnected()) {
+                Ps4BridgeStatus.Awake
+            } else {
+                Ps4BridgeStatus.Connecting
+            }
+        }
+        val record = runCatching { pairingService?.loadCredentials(consoleId) }.getOrNull()
+        return if (record == null) Ps4BridgeStatus.NotPaired else Ps4BridgeStatus.Offline
+    }
 
     override fun discover(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
         worker.execute {
@@ -58,15 +70,95 @@ class ChiakiPs4Bridge(
         key: Ps4RemoteKey,
         pressed: Boolean,
         callback: (Ps4OperationResult<Unit>) -> Unit
-    ) = callback(notImplemented("remote_play_session_not_integrated"))
+    ) {
+        remoteWorker.execute {
+            val result = runCatching {
+                ensureConnected(consoleId)
+                val mask = if (pressed) controllerState.press(key) else controllerState.release(key)
+                check(NativePs4Engine.nativeSendControllerMask(mask.toInt())) {
+                    "ps4_controller_input_rejected"
+                }
+                Ps4OperationResult(Ps4OperationState.SUCCEEDED, Unit)
+            }.getOrElse {
+                stopNativeSession()
+                Ps4OperationResult<Unit>(
+                    Ps4OperationState.FAILED,
+                    message = it.message?.takeIf { message -> message.matches(Regex("^[a-z0-9_]+$")) }
+                        ?: "ps4_remote_play_failed"
+                )
+            }
+            runCatching { callback(result) }
+        }
+    }
 
     override fun requestRestMode(
         consoleId: String,
         callback: (Ps4OperationResult<Unit>) -> Unit
-    ) = callback(notImplemented("rest_mode_not_integrated"))
+    ) {
+        remoteWorker.execute {
+            val result = runCatching {
+                ensureConnected(consoleId)
+                check(NativePs4Engine.nativeRequestRestMode()) { "ps4_rest_mode_request_rejected" }
+                stopNativeSession()
+                Ps4OperationResult(
+                    Ps4OperationState.SUCCEEDED,
+                    Unit,
+                    "rest_mode_request_accepted_console_standby_unconfirmed"
+                )
+            }.getOrElse {
+                stopNativeSession()
+                Ps4OperationResult<Unit>(
+                    Ps4OperationState.FAILED,
+                    message = it.message?.takeIf { message -> message.matches(Regex("^[a-z0-9_]+$")) }
+                        ?: "ps4_rest_mode_failed"
+                )
+            }
+            runCatching { callback(result) }
+        }
+    }
 
+    /** Stop transport and release held keys when the Android host is shutting down. */
     fun close() {
+        remoteWorker.execute { stopNativeSession() }
+        remoteWorker.shutdown()
         worker.shutdownNow()
+    }
+
+    private fun ensureConnected(consoleId: String) {
+        if (activeConsoleId == consoleId && NativePs4Engine.nativeSessionConnected()) return
+        stopNativeSession()
+
+        val service = requireNotNull(pairingService) { "pairing_service_not_configured" }
+        val record = requireNotNull(service.loadCredentials(consoleId)) { "ps4_console_not_paired" }
+        val registrationKey = record.registrationKey.copyOf()
+        val rpKey = record.rpKey.copyOf()
+        try {
+            check(NativePs4Engine.nativeStartControlSession(record.host, registrationKey, rpKey)) {
+                "ps4_remote_play_start_rejected"
+            }
+            activeConsoleId = consoleId
+        } finally {
+            registrationKey.fill(0)
+            rpKey.fill(0)
+            record.registrationKey.fill(0)
+            record.rpKey.fill(0)
+        }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25)
+        while (System.nanoTime() < deadline) {
+            if (NativePs4Engine.nativeSessionConnected()) return
+            Thread.sleep(200)
+        }
+        stopNativeSession()
+        error("ps4_remote_play_connection_timeout")
+    }
+
+    private fun stopNativeSession() {
+        controllerState.releaseAll()
+        if (activeConsoleId != null) {
+            runCatching { NativePs4Engine.nativeStopControlSession() }
+        }
+        activeConsoleId = null
     }
 
     private fun <T> notImplemented(reason: String) =
