@@ -120,6 +120,16 @@ class ChiakiPs4Bridge(
         }
     }
 
+    /** Release every held key when the Android host loses foreground focus. */
+    fun releaseControlsOnBackground() {
+        remoteWorker.execute {
+            val releasedMask = controllerState.releaseAll()
+            if (activeConsoleId != null && NativePs4Engine.nativeSessionConnected()) {
+                runCatching { NativePs4Engine.nativeSendControllerMask(releasedMask.toInt()) }
+            }
+        }
+    }
+
     /** Stop transport and release held keys when the Android host is shutting down. */
     fun close() {
         remoteWorker.execute { stopNativeSession() }
