@@ -3,12 +3,19 @@
 #include <jni.h>
 #include <chiaki/discovery.h>
 #include <chiaki/log.h>
+#include <chiaki/regist.h>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <iomanip>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -120,5 +127,127 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeDiscover(JNIEnv *env, jobject
         }
     }
     json << "]}";
+    return env->NewStringUTF(json.str().c_str());
+}
+
+
+namespace {
+struct RegistrationWait {
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool finished = false;
+    bool success = false;
+    ChiakiRegisteredHost registered{};
+};
+
+void onRegistrationEvent(ChiakiRegistEvent *event, void *user) {
+    if (!event || !user) return;
+    auto *wait = static_cast<RegistrationWait *>(user);
+    std::lock_guard<std::mutex> lock(wait->mutex);
+    if (wait->finished) return;
+    if (event->type == CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS && event->registered_host) {
+        wait->registered = *event->registered_host;
+        wait->success = true;
+    }
+    wait->finished = true;
+    wait->condition.notify_all();
+}
+
+std::string bytesToHex(const uint8_t *bytes, size_t size) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(size * 2);
+    for (size_t i = 0; i < size; ++i) {
+        out.push_back(digits[(bytes[i] >> 4) & 0x0f]);
+        out.push_back(digits[bytes[i] & 0x0f]);
+    }
+    return out;
+}
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
+    JNIEnv *env, jobject, jstring hostValue, jint target,
+    jbyteArray accountIdValue, jstring pinValue) {
+    if (!hostValue || !accountIdValue || !pinValue || env->GetArrayLength(accountIdValue) != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_pairing_input\\"}");
+    }
+
+    const char *hostChars = env->GetStringUTFChars(hostValue, nullptr);
+    const char *pinChars = env->GetStringUTFChars(pinValue, nullptr);
+    if (!hostChars || !pinChars) {
+        if (hostChars) env->ReleaseStringUTFChars(hostValue, hostChars);
+        if (pinChars) env->ReleaseStringUTFChars(pinValue, pinChars);
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"jni_input_unavailable\\"}");
+    }
+
+    std::string host(hostChars);
+    std::string pin(pinChars);
+    env->ReleaseStringUTFChars(hostValue, hostChars);
+    env->ReleaseStringUTFChars(pinValue, pinChars);
+
+    if (host.empty() || pin.size() != 8 ||
+        !std::all_of(pin.begin(), pin.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) {
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_pairing_input\\"}");
+    }
+
+    uint32_t pinNumber = 0;
+    for (char digit : pin) pinNumber = pinNumber * 10U + static_cast<uint32_t>(digit - '0');
+
+    std::array<uint8_t, CHIAKI_PSN_ACCOUNT_ID_SIZE> accountId{};
+    env->GetByteArrayRegion(accountIdValue, 0, static_cast<jsize>(accountId.size()),
+        reinterpret_cast<jbyte *>(accountId.data()));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"account_id_unavailable\\"}");
+    }
+
+    ChiakiLog log;
+    chiaki_log_init(&log, 0, nullptr, nullptr);
+    ChiakiRegistInfo info{};
+    info.target = static_cast<ChiakiTarget>(target);
+    info.host = host.c_str();
+    info.broadcast = true;
+    info.psn_online_id = nullptr;
+    std::memcpy(info.psn_account_id, accountId.data(), accountId.size());
+    info.pin = pinNumber;
+    info.console_pin = 0;
+    info.holepunch_info = nullptr;
+
+    RegistrationWait wait;
+    ChiakiRegist regist{};
+    ChiakiErrorCode startError = chiaki_regist_start(&regist, &log, &info, onRegistrationEvent, &wait);
+    if (startError != CHIAKI_ERR_SUCCESS) {
+        std::fill(accountId.begin(), accountId.end(), 0);
+        std::fill(pin.begin(), pin.end(), '\\0');
+        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"registration_start_failed\\"}");
+    }
+
+    bool completed = false;
+    {
+        std::unique_lock<std::mutex> lock(wait.mutex);
+        completed = wait.condition.wait_for(lock, std::chrono::seconds(20), [&wait] { return wait.finished; });
+    }
+    if (!completed) chiaki_regist_stop(&regist);
+    chiaki_regist_fini(&regist);
+
+    std::fill(accountId.begin(), accountId.end(), 0);
+    std::fill(pin.begin(), pin.end(), '\\0');
+
+    if (!completed || !wait.success) {
+        return env->NewStringUTF(completed
+            ? "{\\"ok\\":false,\\"error\\":\\"registration_failed\\"}"
+            : "{\\"ok\\":false,\\"error\\":\\"registration_timeout\\"}");
+    }
+
+    const auto &registered = wait.registered;
+    std::ostringstream json;
+    json << "{\\"ok\\":true,\\"registrationKey\\":\\""
+         << bytesToHex(reinterpret_cast<const uint8_t *>(registered.rp_regist_key), sizeof(registered.rp_regist_key))
+         << "\\",\\"registrationKeyType\\":" << registered.rp_key_type
+         << ",\\"rpKey\\":\\""
+         << bytesToHex(registered.rp_key, sizeof(registered.rp_key)) << "\\",\\"serverNickname\\":\\""
+         << jsonEscape(safe(registered.server_nickname)) << "\\",\\"serverMac\\":\\""
+         << bytesToHex(registered.server_mac, sizeof(registered.server_mac)) << "\\"}";
     return env->NewStringUTF(json.str().c_str());
 }
