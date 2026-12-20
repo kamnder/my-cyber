@@ -53,6 +53,16 @@ class Ps4LocalRuntime(
             .addOnFailureListener(onComplete)
     }
 
+    fun listPs4Devices(onComplete: (List<Pair<String, String>>, Exception?) -> Unit) {
+        firestore.collection("shops").document(shopId).collection("devices")
+            .whereEqualTo("deviceType", "PS4")
+            .get()
+            .addOnSuccessListener { snapshot ->
+                onComplete(snapshot.documents.map { it.id to (it.getString("name") ?: "PS4") }, null)
+            }
+            .addOnFailureListener { error -> onComplete(emptyList(), error) }
+    }
+
     fun discoverConsoles(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
         bridge.discover(callback)
     }
