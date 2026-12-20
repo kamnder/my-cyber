@@ -2,9 +2,11 @@
 
 ## Status
 
-This change defines and validates the cloud command envelope and adds Firestore authorization rules.
-It does **not** yet connect Firebase listeners to the Android host, execute Chiaki operations,
-or make the PS4 remote buttons operational. The current native bridge remains a build probe.
+The cloud command envelope and Firestore authorization rules are present. The Android host now
+contains a Chiaki-backed PS4 discovery, local registration and wake-packet slice, with registration
+material encrypted in Android Keystore storage. The Firebase listener is not yet wired into a
+long-running Android host service, and controller input / Rest Mode still have no active
+Remote Play session implementation. The remote buttons are therefore not operational yet.
 
 ## Intended topology
 
@@ -28,8 +30,8 @@ Commands expire within two minutes. The Kotlin envelope validates identity, expi
 and key/type consistency before dispatch.
 
 Never include PS4 registration keys, PSN account IDs, pairing PINs, passwords, or other
-console secrets in Firestore. Those belong only in encrypted app-private storage protected
-by Android Keystore once the native pairing implementation is added.
+console secrets in Firestore. Registration material is stored only in encrypted app-private
+storage protected by Android Keystore.
 
 ## Firestore authorization
 
@@ -51,10 +53,13 @@ owner review. Existing production rules remain unchanged until then.
    reconnect/backoff handling suitable for Android background limits.
 2. Durable local command de-duplication and expiry handling; release all held controller keys
    on disconnect, app backgrounding, timeout, or session teardown.
-3. Native Chiaki control-only transport: PS4 discovery, PIN pairing, wake, registration-key
-   storage, Remote Play session lifecycle, controller press/release, and Rest Mode request.
-4. Acknowledgement semantics: `SUCCEEDED` only after the native operation reaches its defined
-   success event; use `UNKNOWN` when the result cannot be confirmed.
+3. Native Chiaki control-only transport: finish Remote Play session lifecycle, controller
+   press/release, release-all handling, and Rest Mode request. Discovery, PIN pairing,
+   encrypted local credential storage, and the wake-packet sender are already implemented.
+4. Acknowledgement semantics: a wake `SUCCEEDED` means only that Chiaki accepted/sent the
+   wake packet; it must be displayed as "wake packet sent, console state unconfirmed". A later
+   discovery result must confirm the console state. Controller and Rest Mode success must wait
+   for their respective Remote Play session events; use `UNKNOWN` when confirmation is absent.
 5. A durable local session-end schedule on the shop host. A browser timer alone is not reliable
    when the remote phone closes. Extension must atomically replace the pending end time, and a
    new session must cancel the previous device schedule.
