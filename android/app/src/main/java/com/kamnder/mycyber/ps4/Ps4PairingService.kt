@@ -69,6 +69,9 @@ class Ps4PairingService(
         }
     }
 
+    /** Loads locally decrypted registration material for the native session only. */
+    fun loadCredentials(consoleId: String): Ps4RegistrationRecord? = vault.load(consoleId)
+
     fun close() {
         worker.shutdownNow()
     }
