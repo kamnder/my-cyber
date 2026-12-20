@@ -89,7 +89,7 @@ internal fun parseNativePairingRecord(payload: String, console: Ps4Console): Ps4
         root.optString("error").ifBlank { "ps4_registration_failed" }
     }
     val registrationCredential = root.getString("registrationKey")
-    check(registrationCredential.isNotBlank() && registrationCredential.length <= 16 &&
+    require(registrationCredential.isNotBlank() && registrationCredential.length <= 16 &&
         registrationCredential.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
         "registration_credential_format_invalid"
     }
