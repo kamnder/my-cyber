@@ -1,21 +1,67 @@
 package com.kamnder.mycyber.ps4
 
 import android.content.Context
+import com.kamnder.mycyber.firebase.MyCyberFirebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
 /**
- * Activity-owned composition root for the on-site PS4 transport.
+ * Composition root for the on-site Android host.
  *
- * Pairing material is stored only by Ps4CredentialVault. This runtime deliberately
- * does not sign in to Firebase or expose credentials to the WebView; the authenticated
- * remote-command host is wired in a separate, explicitly configured step.
+ * Firebase carries short-lived command envelopes only. Pairing credentials remain in
+ * the Keystore-backed vault and are never included in cloud documents or WebView APIs.
  */
-class Ps4LocalRuntime(context: Context) : AutoCloseable {
-    private val vault = Ps4CredentialVault(context.applicationContext)
+class Ps4LocalRuntime(
+    context: Context,
+    private val shopId: String
+) : AutoCloseable {
+    private val appContext = context.applicationContext
+    private val vault = Ps4CredentialVault(appContext)
     private val pairing = Ps4PairingService(vault)
-    val bridge: Ps4Bridge = ChiakiPs4Bridge(pairingService = pairing)
+    val bridge: ChiakiPs4Bridge = ChiakiPs4Bridge(pairingService = pairing)
 
+    private val auth: FirebaseAuth = MyCyberFirebase.auth(appContext)
+    private val firestore: FirebaseFirestore = MyCyberFirebase.firestore(appContext)
+    private val store = FirebasePs4RemoteCommandStore(firestore, auth)
+    private val executor = Ps4RemoteCommandExecutor(store, bridge)
+    private var commandListener: ListenerRegistration? = null
+
+    /**
+     * Starts the on-site listener only for an already authenticated Firebase member.
+     * The caller must complete native member sign-in first when no session exists.
+     */
+    @Synchronized
+    fun startCommandListener(onError: (Exception) -> Unit): Boolean {
+        if (shopId.isBlank() || auth.currentUser == null) return false
+        commandListener?.remove()
+        commandListener = store.listen(
+            shopId = shopId,
+            onCommand = executor::execute,
+            onError = onError
+        )
+        return commandListener != null
+    }
+
+    fun signIn(email: String, password: String, onComplete: (Exception?) -> Unit) {
+        MyCyberFirebase.signIn(appContext, email, password)
+            .addOnSuccessListener {
+                val started = startCommandListener { onComplete(it) }
+                if (started) onComplete(null)
+                else onComplete(IllegalStateException("تعذر تشغيل مستمع أوامر المحل."))
+            }
+            .addOnFailureListener(onComplete)
+    }
+
+    fun hasAuthenticatedMember(): Boolean = auth.currentUser != null
+
+    fun isShopConfigured(): Boolean = shopId.isNotBlank()
+
+    @Synchronized
     override fun close() {
-        (bridge as? ChiakiPs4Bridge)?.close()
+        commandListener?.remove()
+        commandListener = null
+        bridge.close()
         pairing.close()
     }
 }
