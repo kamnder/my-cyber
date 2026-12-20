@@ -15,6 +15,7 @@ interface Ps4Bridge {
     fun pair(
         console: Ps4Console,
         pin: String,
+        accountIdHex: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     )
 
@@ -84,6 +85,7 @@ class UnavailablePs4Bridge : Ps4Bridge {
     override fun pair(
         console: Ps4Console,
         pin: String,
+        accountIdHex: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     ) = callback(unavailable())
 
