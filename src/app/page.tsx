@@ -9,7 +9,7 @@ import {
   Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, Timestamp, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
@@ -52,6 +52,10 @@ export default function Home() {
   const [newRate, setNewRate] = useState("50");
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
+  const [ps4AgentUid, setPs4AgentUid] = useState("");
+  const [ps4AgentLabel, setPs4AgentLabel] = useState("جهاز المحل");
+  const [selectedPs4, setSelectedPs4] = useState("");
+  const [ps4Busy, setPs4Busy] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     const uid = auth?.currentUser?.uid;
@@ -214,6 +218,79 @@ export default function Home() {
     reader.readAsDataURL(file);
   }
 
+  async function authorizePs4Agent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const agentUid = ps4AgentUid.trim();
+    if (!db || !shop || shop.ownerId !== user?.uid || !agentUid || agentUid.length < 10) {
+      setNotice("أدخل UID الصحيح لحساب Firebase المسجّل على جهاز Android في المحل.");
+      return;
+    }
+    setPs4Busy(true); setNotice("");
+    try {
+      await setDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid), {
+        agentUid,
+        label: ps4AgentLabel.trim().slice(0, 80) || "جهاز المحل",
+        enabled: true,
+        createdAt: serverTimestamp()
+      });
+      setNotice("تم اعتماد جهاز Android لاستقبال أوامر PS4. تأكد أن التطبيق مسجّل بالحساب نفسه.");
+    } catch (error) {
+      setNotice("تعذر اعتماد جهاز Android: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setPs4Busy(false); }
+  }
+
+  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP", key?: string) {
+    if (!db || !shop || !user || !selectedPs4 || !ps4AgentUid.trim()) {
+      setNotice("اختر جهاز PS4 وأدخل UID جهاز Android المعتمد أولاً.");
+      return;
+    }
+    setPs4Busy(true); setNotice("");
+    try {
+      const commands = collection(db, "shops", shop.id, "remoteCommands");
+      const commandRef = doc(commands);
+      const now = Date.now();
+      await setDoc(commandRef, {
+        commandId: commandRef.id,
+        deviceId: selectedPs4,
+        agentUid: ps4AgentUid.trim(),
+        requestedBy: user.uid,
+        type,
+        ...(key ? { key } : {}),
+        status: "QUEUED",
+        issuedAt: serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(now + 90_000)
+      });
+      setNotice(type === "WAKE"
+        ? "تم إرسال أمر إيقاظ PS4 إلى جهاز المحل. انتظر نتيجة التنفيذ."
+        : type === "REST_MODE"
+          ? "تم إرسال طلب وضع الاستعداد إلى PS4. تأكيد الاستعداد الفعلي يعتمد على اتصال الجهاز."
+          : `تم إرسال أمر زر ${key ?? ""} إلى PS4.`);
+    } catch (error) {
+      setNotice("تعذر إرسال أمر PS4. تحقق من اعتماد جهاز Android وقواعد Firestore: " + (error instanceof Error ? error.message : "خطأ"));
+    } finally { setPs4Busy(false); }
+  }
+
+  async function tapPs4Key(key: string) {
+    if (ps4Busy) return;
+    setPs4Busy(true); setNotice("");
+    try {
+      const commands = collection(db, "shops", shop!.id, "remoteCommands");
+      const enqueue = async (type: "KEY_DOWN" | "KEY_UP") => {
+        const ref = doc(commands);
+        await setDoc(ref, {
+          commandId: ref.id, deviceId: selectedPs4, agentUid: ps4AgentUid.trim(),
+          requestedBy: user!.uid, type, key, status: "QUEUED",
+          issuedAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 90_000)
+        });
+      };
+      await enqueue("KEY_DOWN");
+      await enqueue("KEY_UP");
+      setNotice(`تم إرسال ضغطة زر ${key} إلى PS4.`);
+    } catch (error) {
+      setNotice("تعذر إرسال ضغطة الزر: " + (error instanceof Error ? error.message : "خطأ"));
+    } finally { setPs4Busy(false); }
+  }
+
   async function signOut() {
     if (!auth) return;
     try { await firebaseSignOut(auth); }
@@ -264,6 +341,41 @@ export default function Home() {
             <div className="toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم الجهاز..."/></div><span className="device-total">{filtered.length} جهاز</span></div>
             <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type === "Smart TV" ? `${device.smartTvBrand ?? "شاشة"} • ${device.smartTvPlatform ?? "نظام غير محدد"}` : device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div>{device.type === "Smart TV" && <div className="device-type">التحكم: {device.controlState === "connected" ? "مرتبط" : "غير مفعّل — يحتاج إعداداً واختباراً"}</div>}<div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
+          </section>
+          <section className="panel" id="ps4-remote">
+            <div className="panel-heading"><div><h2>ريموت PS4</h2><p>أوامر مباشرة عبر جهاز Android الموجود في المحل.</p></div><Gamepad2 size={20}/></div>
+            {shop.ownerId === user.uid && <form className="shop-settings-form" onSubmit={authorizePs4Agent}>
+              <label>UID حساب Firebase على جهاز Android<input required minLength={10} value={ps4AgentUid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID من حساب جهاز المحل"/></label>
+              <label>اسم جهاز المحل<input maxLength={80} value={ps4AgentLabel} onChange={e=>setPs4AgentLabel(e.target.value)}/></label>
+              <button className="secondary-btn" disabled={ps4Busy}>اعتماد / تفعيل جهاز Android</button>
+            </form>}
+            <div className="operations-grid">
+              <div className="operation-card">
+                <label>جهاز PS4<select value={selectedPs4} onChange={e=>setSelectedPs4(e.target.value)}><option value="">اختر جهاز PS4</option>{devices.filter(d=>d.type==="PS4").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                <label>UID جهاز Android المعتمد<input value={ps4AgentUid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID حساب جهاز المحل"/></label>
+                <div className="modal-actions">
+                  <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
+                </div>
+              </div>
+              <div className="operation-card">
+                <h3>أزرار التحكم</h3>
+                <div className="ps4-pad" style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(54px,1fr))",gap:8,maxWidth:280}}>
+                  <span/>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("UP")}>↑</button>
+                  <span/>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("LEFT")}>←</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("DOWN")}>↓</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("RIGHT")}>→</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("BACK")}>○ رجوع</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("ENTER")}>× تأكيد</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("OPTIONS")}>OPTIONS</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("PS")}>PS</button>
+                </div>
+                <small>أزرار الاتجاهات والتأكيد تعمل بعد اتصال جلسة التحكم المحلية بالـ PS4.</small>
+              </div>
+            </div>
+            <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
           </section>
           <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
           <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
