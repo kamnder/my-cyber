@@ -4,7 +4,8 @@ package com.kamnder.mycyber.ps4
  * JNI boundary for the pinned Chiaki protocol core.
  *
  * nativeDiscover() performs a bounded PS4 SRCH broadcast/listen cycle and returns
- * a JSON result. It does not pair, wake, or send controller input.
+ * a JSON result. Pairing and wake are exposed separately; controller input still
+ * requires an active Remote Play session.
  */
 internal object NativePs4Engine {
     init {
