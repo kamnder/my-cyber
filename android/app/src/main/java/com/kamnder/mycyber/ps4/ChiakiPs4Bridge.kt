@@ -28,7 +28,10 @@ class ChiakiPs4Bridge(
             }
         }
         val record = runCatching { pairingService?.loadCredentials(consoleId) }.getOrNull()
-        return if (record == null) Ps4BridgeStatus.NotPaired else Ps4BridgeStatus.Offline
+        if (record == null) return Ps4BridgeStatus.NotPaired
+        record.registrationKey.fill(0)
+        record.rpKey.fill(0)
+        return Ps4BridgeStatus.Offline
     }
 
     override fun discover(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
