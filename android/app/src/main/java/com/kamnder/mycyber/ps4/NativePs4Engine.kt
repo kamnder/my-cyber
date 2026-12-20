@@ -22,4 +22,19 @@ internal object NativePs4Engine {
 
     /** Sends Chiaki's PS4 wake-up packet using the original ASCII hexadecimal credential. */
     external fun nativeWake(host: String, registrationKey: String): String
+
+    /** Starts a media-disabled session; true means started, not yet connected. */
+    external fun nativeStartControlSession(host: String, registrationKey: ByteArray, rpKey: ByteArray): Boolean
+
+    /** True only after Chiaki emits its connected event. */
+    external fun nativeSessionConnected(): Boolean
+
+    /** Sends a full DS4 button mask and rejects input until the session is connected. */
+    external fun nativeSendControllerMask(buttonMask: Int): Boolean
+
+    /** Requests Rest Mode and rejects the request until the session is connected. */
+    external fun nativeRequestRestMode(): Boolean
+
+    /** Releases controls, stops, joins and frees the native session. */
+    external fun nativeStopControlSession()
 }
