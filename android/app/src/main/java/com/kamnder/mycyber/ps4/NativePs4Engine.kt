@@ -18,4 +18,7 @@ internal object NativePs4Engine {
 
     /** Performs Chiaki local PS4 registration. Call only from a worker thread. */
     external fun nativePair(host: String, target: Int, accountId: ByteArray, pin: String): String
+
+    /** Sends Chiaki's PS4 wake-up packet using the original ASCII hexadecimal credential. */
+    external fun nativeWake(host: String, registrationKey: String): String
 }
