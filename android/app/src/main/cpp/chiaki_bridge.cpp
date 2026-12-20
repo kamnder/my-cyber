@@ -39,6 +39,11 @@ std::vector<FoundConsole> found;
 std::string safe(const char *value) {
     return value ? std::string(value) : std::string();
 }
+std::string safeFixed(const char *value, size_t capacity) {
+    if (!value) return {};
+    const auto *end = static_cast<const char *>(std::memchr(value, '\0', capacity));
+    return end ? std::string(value, end) : std::string(value, capacity);
+}
 void onDiscovered(ChiakiDiscoveryHost *host, void *) {
     if (!host || chiaki_discovery_host_is_ps5(host)) return; // MY CYBER currently supports PS4 only.
     FoundConsole item{safe(host->host_addr), safe(host->host_name),
@@ -247,7 +252,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
          << "\",\"registrationKeyType\":" << registered.rp_key_type
          << ",\"rpKey\":\""
          << bytesToHex(registered.rp_key, sizeof(registered.rp_key)) << "\",\"serverNickname\":\""
-         << jsonEscape(safe(registered.server_nickname)) << "\",\"serverMac\":\""
+         << jsonEscape(safeFixed(registered.server_nickname, sizeof(registered.server_nickname))) << "\",\"serverMac\":\""
          << bytesToHex(registered.server_mac, sizeof(registered.server_mac)) << "\"}";
     return env->NewStringUTF(json.str().c_str());
 }
