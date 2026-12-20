@@ -56,8 +56,8 @@ std::string jsonEscape(const std::string &value) {
     std::ostringstream out;
     for (unsigned char c : value) {
         switch (c) {
-            case '"': out << "\\\""; break;
-            case '\\': out << "\\\\"; break;
+            case '"': out << "\\""; break;
+            case '\\': out << "\\\"; break;
             case '\n': out << "\\n"; break;
             case '\r': out << "\\r"; break;
             case '\t': out << "\\t"; break;
@@ -170,7 +170,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     JNIEnv *env, jobject, jstring hostValue, jint target,
     jbyteArray accountIdValue, jstring pinValue) {
     if (!hostValue || !accountIdValue || !pinValue || env->GetArrayLength(accountIdValue) != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_pairing_input\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"invalid_pairing_input\"}");
     }
 
     const char *hostChars = env->GetStringUTFChars(hostValue, nullptr);
@@ -178,7 +178,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     if (!hostChars || !pinChars) {
         if (hostChars) env->ReleaseStringUTFChars(hostValue, hostChars);
         if (pinChars) env->ReleaseStringUTFChars(pinValue, pinChars);
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"jni_input_unavailable\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"jni_input_unavailable\"}");
     }
 
     std::string host(hostChars);
@@ -188,7 +188,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
 
     if (host.empty() || pin.size() != 8 ||
         !std::all_of(pin.begin(), pin.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) {
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"invalid_pairing_input\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"invalid_pairing_input\"}");
     }
 
     uint32_t pinNumber = 0;
@@ -199,7 +199,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
         reinterpret_cast<jbyte *>(accountId.data()));
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"account_id_unavailable\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"account_id_unavailable\"}");
     }
 
     ChiakiLog log;
@@ -220,7 +220,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
     if (startError != CHIAKI_ERR_SUCCESS) {
         std::fill(accountId.begin(), accountId.end(), 0);
         std::fill(pin.begin(), pin.end(), '\\0');
-        return env->NewStringUTF("{\\"ok\\":false,\\"error\\":\\"registration_start_failed\\"}");
+        return env->NewStringUTF("{\"ok\":false,\"error\":\"registration_start_failed\"}");
     }
 
     bool completed = false;
@@ -236,18 +236,18 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativePair(
 
     if (!completed || !wait.success) {
         return env->NewStringUTF(completed
-            ? "{\\"ok\\":false,\\"error\\":\\"registration_failed\\"}"
-            : "{\\"ok\\":false,\\"error\\":\\"registration_timeout\\"}");
+            ? "{\"ok\":false,\"error\":\"registration_failed\"}"
+            : "{\"ok\":false,\"error\":\"registration_timeout\"}");
     }
 
     const auto &registered = wait.registered;
     std::ostringstream json;
-    json << "{\\"ok\\":true,\\"registrationKey\\":\\""
+    json << "{\"ok\":true,\"registrationKey\":\""
          << bytesToHex(reinterpret_cast<const uint8_t *>(registered.rp_regist_key), sizeof(registered.rp_regist_key))
-         << "\\",\\"registrationKeyType\\":" << registered.rp_key_type
-         << ",\\"rpKey\\":\\""
-         << bytesToHex(registered.rp_key, sizeof(registered.rp_key)) << "\\",\\"serverNickname\\":\\""
-         << jsonEscape(safe(registered.server_nickname)) << "\\",\\"serverMac\\":\\""
-         << bytesToHex(registered.server_mac, sizeof(registered.server_mac)) << "\\"}";
+         << "\",\"registrationKeyType\":" << registered.rp_key_type
+         << ",\"rpKey\":\""
+         << bytesToHex(registered.rp_key, sizeof(registered.rp_key)) << "\",\"serverNickname\":\""
+         << jsonEscape(safe(registered.server_nickname)) << "\",\"serverMac\":\""
+         << bytesToHex(registered.server_mac, sizeof(registered.server_mac)) << "\"}";
     return env->NewStringUTF(json.str().c_str());
 }
