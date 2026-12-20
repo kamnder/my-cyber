@@ -58,6 +58,10 @@ export default function Home() {
   const [selectedPs4, setSelectedPs4] = useState("");
   const [ps4Busy, setPs4Busy] = useState(false);
   const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
+  const [simPs4Power, setSimPs4Power] = useState<"standby" | "awake">("standby");
+  const [simPs4Connected, setSimPs4Connected] = useState(false);
+  const [simPs4Log, setSimPs4Log] = useState<string[]>(["المحاكي جاهز — لا يوجد اتصال بجهاز حقيقي."]);
+  const [simPs4Held, setSimPs4Held] = useState<string[]>([]);
 
   const loadWorkspace = useCallback(async () => {
     const uid = auth?.currentUser?.uid;
@@ -293,6 +297,43 @@ export default function Home() {
     await sendPs4Command("KEY_TAP", key);
   }
 
+  function simulatePs4(action: "WAKE" | "CONNECT" | "DISCONNECT" | "REST_MODE" | "KEY") {
+    const stamp = new Date().toLocaleTimeString("ar-EG");
+    if (action === "WAKE") {
+      setSimPs4Power("awake"); setSimPs4Connected(false); setSimPs4Held([]);
+      setSimPs4Log(current => [`${stamp} — محاكاة إرسال Wake؛ الجهاز أصبح مستيقظاً في النموذج.`, ...current].slice(0, 12));
+      return;
+    }
+    if (action === "CONNECT") {
+      if (simPs4Power !== "awake") {
+        setSimPs4Log(current => [`${stamp} — رُفض الاتصال: PS4 في وضع الاستعداد.`, ...current].slice(0, 12));
+        return;
+      }
+      setSimPs4Connected(true);
+      setSimPs4Log(current => [`${stamp} — محاكاة ConnectedEvent: جلسة التحكم متصلة.`, ...current].slice(0, 12));
+      return;
+    }
+    if (action === "DISCONNECT") {
+      setSimPs4Connected(false); setSimPs4Held([]);
+      setSimPs4Log(current => [`${stamp} — قطع الاتصال وتحرير كل الأزرار المضغوطة.`, ...current].slice(0, 12));
+      return;
+    }
+    if (action === "REST_MODE") {
+      if (!simPs4Connected) {
+        setSimPs4Log(current => [`${stamp} — رُفض طلب الاستعداد: لا توجد جلسة Remote Play متصلة.`, ...current].slice(0, 12));
+        return;
+      }
+      setSimPs4Power("standby"); setSimPs4Connected(false); setSimPs4Held([]);
+      setSimPs4Log(current => [`${stamp} — محاكاة قبول طلب Rest Mode؛ حالة المحاكي Standby.`, ...current].slice(0, 12));
+      return;
+    }
+    if (!simPs4Connected) {
+      setSimPs4Log(current => [`${stamp} — رُفض الزر: لا توجد جلسة تحكم متصلة.`, ...current].slice(0, 12));
+      return;
+    }
+    setSimPs4Log(current => [`${stamp} — محاكاة KEY_TAP: ضغط ثم تحرير الزر.`, ...current].slice(0, 12));
+  }
+
   async function signOut() {
     if (!auth) return;
     try { await firebaseSignOut(auth); }
@@ -382,6 +423,28 @@ export default function Home() {
               {ps4Commands.length === 0 ? <small>لا توجد أوامر مرسلة من هذا الحساب حتى الآن.</small> : <div className="command-history">{ps4Commands.map(command => <div key={command.id} className="alert-line"><span>{command.type}{command.key ? ` • ${command.key}` : ""}</span><b>{command.status === "QUEUED" ? "في الانتظار" : command.status === "RUNNING" ? "قيد التنفيذ" : command.status === "SUCCEEDED" ? "نجح" : command.status === "FAILED" ? "فشل" : command.status === "EXPIRED" ? "انتهت المهلة" : command.status}</b>{command.resultMessage && <small>{command.resultMessage}</small>}</div>)}</div>}
             </div>
             <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
+          </section>
+          <section className="panel" id="ps4-simulator">
+            <div className="panel-heading"><div><h2>محاكي PS4 الهندسي</h2><p>اختبار تسلسل Wake → Connected → أزرار → Rest Mode دون إرسال أي اتصال شبكي.</p></div><Gamepad2 size={20}/></div>
+            <div className="notice">محاكاة برمجية فقط — لا تتحكم في جهاز PS4 حقيقي ولا تغيّر بيانات Firebase.</div>
+            <div className="stats-grid">
+              <Stat icon={<Monitor/>} label="حالة الطاقة" value={simPs4Power === "awake" ? "مستيقظ" : "استعداد"} hint="حالة افتراضية داخل المحاكي" tone="blue"/>
+              <Stat icon={<Activity/>} label="جلسة التحكم" value={simPs4Connected ? "متصلة" : "غير متصلة"} hint="تحاكي ConnectedEvent" tone="green"/>
+              <Stat icon={<Gamepad2/>} label="الأزرار المضغوطة" value={String(simPs4Held.length)} hint="يجب أن تعود إلى صفر عند الفصل" tone="purple"/>
+              <Stat icon={<ShieldCheck/>} label="النمط" value="محاكاة" hint="لا يوجد PS4 فعلي" tone="orange"/>
+            </div>
+            <div className="modal-actions" style={{flexWrap:"wrap",marginTop:16}}>
+              <button type="button" className="primary-btn" onClick={()=>simulatePs4("WAKE")}>1. محاكاة تشغيل PS4</button>
+              <button type="button" className="secondary-btn" disabled={simPs4Power !== "awake" || simPs4Connected} onClick={()=>simulatePs4("CONNECT")}>2. محاكاة الاتصال</button>
+              <button type="button" className="secondary-btn" disabled={!simPs4Connected} onClick={()=>simulatePs4("KEY")}>3. تجربة KEY_TAP</button>
+              <button type="button" className="secondary-btn" disabled={!simPs4Connected} onClick={()=>simulatePs4("REST_MODE")}>4. محاكاة وضع الاستعداد</button>
+              <button type="button" className="secondary-btn" onClick={()=>simulatePs4("DISCONNECT")}>فصل وتحرير الأزرار</button>
+              <button type="button" className="secondary-btn" onClick={()=>{setSimPs4Power("standby");setSimPs4Connected(false);setSimPs4Held([]);setSimPs4Log(["تمت إعادة ضبط المحاكي."]);}}>إعادة ضبط</button>
+            </div>
+            <div className="operation-card" style={{marginTop:16}}>
+              <h3>سجل المحاكاة</h3>
+              <div className="command-history">{simPs4Log.map((line,index)=><div className="alert-line" key={index}>{line}</div>)}</div>
+            </div>
           </section>
           <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
           <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
