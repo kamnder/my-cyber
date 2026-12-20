@@ -84,6 +84,19 @@ class Ps4RemoteCommandExecutor(
                         callback
                     )
                 }
+                Ps4RemoteCommandType.KEY_TAP -> {
+                    val key = command.key ?: run {
+                        finish(command, Ps4RemoteCommandStatus.FAILED, "زر التحكم غير محدد.")
+                        return
+                    }
+                    bridge.sendKey(command.deviceId, key, true) { downResult ->
+                        if (downResult.state == Ps4OperationState.SUCCEEDED) {
+                            bridge.sendKey(command.deviceId, key, false, callback)
+                        } else {
+                            callback(downResult)
+                        }
+                    }
+                }
             }
         } catch (error: Exception) {
             if (callbackCompleted.compareAndSet(false, true)) {
