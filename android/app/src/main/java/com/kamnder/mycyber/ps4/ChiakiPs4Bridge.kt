@@ -6,8 +6,9 @@ import java.util.concurrent.Executors
 /**
  * First native-backed slice of the PS4 bridge.
  *
- * Discovery runs off the caller thread. Pairing, wake, controller input and Rest Mode
- * deliberately remain unavailable until their complete Chiaki flows are implemented.
+ * Discovery and the local Chiaki registration flow are implemented. Registration
+ * credentials are saved only through the Android Keystore-backed pairing service.
+ * Wake, active Remote Play input and Rest Mode remain unavailable until implemented.
  */
 class ChiakiPs4Bridge(
     private val discoveryTimeoutMs: Int = 2500,
