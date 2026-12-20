@@ -45,6 +45,34 @@ class Ps4PairingService(
         }
     }
 
+    fun wake(
+        consoleId: String,
+        callback: (Ps4OperationResult<Unit>) -> Unit
+    ) {
+        worker.execute {
+            val result = runCatching {
+                val record = requireNotNull(vault.load(consoleId)) { "ps4_console_not_paired" }
+                val credential = record.registrationKey.toString(Charsets.US_ASCII).trimEnd('\u0000')
+                require(credential.isNotBlank() && credential.length <= 16 &&
+                    credential.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                    "ps4_wake_credential_invalid"
+                }
+                val payload = JSONObject(NativePs4Engine.nativeWake(record.host, credential))
+                check(payload.optBoolean("ok", false)) {
+                    payload.optString("error").ifBlank { "ps4_wake_failed" }
+                }
+                Ps4OperationResult<Unit>(Ps4OperationState.SUCCEEDED, value = Unit)
+            }.getOrElse {
+                Ps4OperationResult<Unit>(
+                    Ps4OperationState.FAILED,
+                    message = it.message?.takeIf { message -> message.matches(Regex("^[a-z0-9_]+$")) }
+                        ?: "ps4_wake_failed"
+                )
+            }
+            runCatching { callback(result) }
+        }
+    }
+
     fun close() {
         worker.shutdownNow()
     }
@@ -60,7 +88,12 @@ internal fun parseNativePairingRecord(payload: String, console: Ps4Console): Ps4
     check(root.optBoolean("ok", false)) {
         root.optString("error").ifBlank { "ps4_registration_failed" }
     }
-    val registrationKey = decodeHexKey(root.getString("registrationKey"))
+    val registrationCredential = root.getString("registrationKey")
+    check(registrationCredential.isNotBlank() && registrationCredential.length <= 16 &&
+        registrationCredential.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+        "registration_credential_format_invalid"
+    }
+    val registrationKey = registrationCredential.toByteArray(Charsets.US_ASCII)
     val rpKey = decodeHexKey(root.getString("rpKey"))
     val keyType = root.getInt("registrationKeyType")
     check(keyType >= 0) { "registration_key_type_invalid" }
