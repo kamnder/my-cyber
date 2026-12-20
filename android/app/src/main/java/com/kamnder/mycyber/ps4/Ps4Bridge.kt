@@ -44,7 +44,9 @@ data class Ps4Console(
     val id: String,
     val name: String,
     val host: String,
-    val isStandby: Boolean
+    val isStandby: Boolean,
+    /** ChiakiTarget enum value reported by the console; 0 means unknown. */
+    val target: Int = 0
 )
 
 data class Ps4PairedConsole(
