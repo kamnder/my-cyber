@@ -220,7 +220,7 @@ export default function Home() {
 
   async function authorizePs4Agent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const agentUid = ps4AgentUid.trim();
+    const agentUid = ps4AgentUid.trim() || user?.uid || "";
     if (!db || !shop || shop.ownerId !== user?.uid || !agentUid || agentUid.length < 10) {
       setNotice("أدخل UID الصحيح لحساب Firebase المسجّل على جهاز Android في المحل.");
       return;
@@ -357,7 +357,7 @@ export default function Home() {
                 <label>UID جهاز Android المعتمد<input value={ps4AgentUid || user.uid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID حساب جهاز المحل"/></label>
                 <div className="modal-actions">
                   <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || !(ps4AgentUid.trim() || user.uid)} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !(ps4AgentUid.trim() || user.uid)} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
                 </div>
               </div>
               <div className="operation-card">
