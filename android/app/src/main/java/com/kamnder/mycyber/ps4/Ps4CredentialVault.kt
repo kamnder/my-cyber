@@ -28,7 +28,7 @@ class Ps4CredentialVault(context: Context) {
         require(record.host.isNotBlank()) { "console_host_required" }
         require(record.registrationKey.size == REGISTRATION_KEY_BYTES) { "registration_key_size_invalid" }
         require(record.registrationKeyType >= 0) { "registration_key_type_invalid" }
-        require(record.rpKey.isNotEmpty()) { "rp_key_required" }
+        require(record.rpKey.size == REGISTRATION_KEY_BYTES) { "rp_key_size_invalid" }
 
         val payload = JSONObject()
             .put("consoleId", record.consoleId)
@@ -65,13 +65,17 @@ class Ps4CredentialVault(context: Context) {
         val payload = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
         val storedId = payload.getString("consoleId")
         check(storedId == consoleId) { "credential_identity_mismatch" }
+        val registrationKey = Base64.decode(payload.getString("registrationKey"), Base64.NO_WRAP)
+        val rpKey = Base64.decode(payload.getString("rpKey"), Base64.NO_WRAP)
+        check(registrationKey.size == REGISTRATION_KEY_BYTES) { "registration_key_size_invalid" }
+        check(rpKey.size == REGISTRATION_KEY_BYTES) { "rp_key_size_invalid" }
         return Ps4RegistrationRecord(
             consoleId = storedId,
             host = payload.getString("host"),
             displayName = payload.optString("displayName", "PlayStation 4"),
-            registrationKey = Base64.decode(payload.getString("registrationKey"), Base64.NO_WRAP),
+            registrationKey = registrationKey,
             registrationKeyType = payload.getInt("registrationKeyType"),
-            rpKey = Base64.decode(payload.getString("rpKey"), Base64.NO_WRAP)
+            rpKey = rpKey
         )
     }
 
