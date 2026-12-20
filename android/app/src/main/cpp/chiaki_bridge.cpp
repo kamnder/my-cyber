@@ -4,6 +4,9 @@
 #include <chiaki/discovery.h>
 #include <chiaki/log.h>
 #include <chiaki/regist.h>
+#include <chiaki/session.h>
+#include <chiaki/controller.h>
+#include <chiaki/takion.h>
 #include <cerrno>
 #include <cstdlib>
 
@@ -298,4 +301,154 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeWake(
     return env->NewStringUTF(result == CHIAKI_ERR_SUCCESS
         ? "{\"ok\":true}"
         : "{\"ok\":false,\"error\":\"wake_send_failed\"}");
+}
+
+
+// -----------------------------------------------------------------------------
+// Control-only PS4 Remote Play session.
+// The pinned streamconnection-control-only.c patch keeps Takion crypto/control
+// active while intentionally discarding AV payloads. No media decoder is created.
+// -----------------------------------------------------------------------------
+namespace {
+std::mutex remoteSessionMutex;
+ChiakiSession remoteSession{};
+ChiakiLog remoteSessionLog{};
+bool remoteSessionInitialized = false;
+bool remoteSessionStarted = false;
+std::atomic<bool> remoteSessionConnected{false};
+
+void onRemoteSessionEvent(ChiakiEvent *event, void *) {
+    if (!event) return;
+    if (event->type == CHIAKI_EVENT_CONNECTED) {
+        remoteSessionConnected.store(true, std::memory_order_release);
+    } else if (event->type == CHIAKI_EVENT_QUIT) {
+        remoteSessionConnected.store(false, std::memory_order_release);
+    }
+}
+
+bool copyJavaBytes(JNIEnv *env, jbyteArray source, uint8_t *destination, size_t expected) {
+    if (!source || static_cast<size_t>(env->GetArrayLength(source)) != expected) return false;
+    env->GetByteArrayRegion(source, 0, static_cast<jsize>(expected),
+        reinterpret_cast<jbyte *>(destination));
+    return !env->ExceptionCheck();
+}
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeStartControlSession(
+    JNIEnv *env, jobject, jstring hostValue, jbyteArray registrationKeyValue, jbyteArray rpKeyValue) {
+    if (!hostValue || !registrationKeyValue || !rpKeyValue) return JNI_FALSE;
+    const char *hostChars = env->GetStringUTFChars(hostValue, nullptr);
+    if (!hostChars) return JNI_FALSE;
+    std::string host(hostChars);
+    env->ReleaseStringUTFChars(hostValue, hostChars);
+    if (host.empty() || env->GetArrayLength(registrationKeyValue) < 1 ||
+        env->GetArrayLength(registrationKeyValue) > CHIAKI_SESSION_AUTH_SIZE ||
+        env->GetArrayLength(rpKeyValue) != CHIAKI_SESSION_AUTH_SIZE) return JNI_FALSE;
+
+    std::array<uint8_t, CHIAKI_SESSION_AUTH_SIZE> registrationKey{};
+    std::array<uint8_t, CHIAKI_SESSION_AUTH_SIZE> rpKey{};
+    const jsize registrationSize = env->GetArrayLength(registrationKeyValue);
+    env->GetByteArrayRegion(registrationKeyValue, 0, registrationSize,
+        reinterpret_cast<jbyte *>(registrationKey.data()));
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return JNI_FALSE; }
+    if (!copyJavaBytes(env, rpKeyValue, rpKey.data(), rpKey.size())) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        std::fill(registrationKey.begin(), registrationKey.end(), 0);
+        return JNI_FALSE;
+    }
+    for (jsize i = 0; i < registrationSize; ++i) {
+        const unsigned char ch = registrationKey[static_cast<size_t>(i)];
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+              (ch >= 'A' && ch <= 'F'))) {
+            std::fill(registrationKey.begin(), registrationKey.end(), 0);
+            std::fill(rpKey.begin(), rpKey.end(), 0);
+            return JNI_FALSE;
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(remoteSessionMutex);
+    if (remoteSessionInitialized || remoteSessionStarted) {
+        std::fill(registrationKey.begin(), registrationKey.end(), 0);
+        std::fill(rpKey.begin(), rpKey.end(), 0);
+        return JNI_FALSE;
+    }
+
+    chiaki_log_init(&remoteSessionLog, 0, nullptr, nullptr);
+    ChiakiConnectInfo connectInfo{};
+    connectInfo.ps5 = false;
+    connectInfo.host = host.c_str();
+    std::memcpy(connectInfo.regist_key, registrationKey.data(), registrationKey.size());
+    std::memcpy(connectInfo.morning, rpKey.data(), rpKey.size());
+    connectInfo.audio_video_disabled = CHIAKI_AUDIO_VIDEO_DISABLED;
+    connectInfo.enable_dualsense = false;
+    connectInfo.enable_keyboard = false;
+    connectInfo.packet_loss_max = 0.10;
+    chiaki_connect_video_profile_preset(&connectInfo.video_profile,
+        CHIAKI_VIDEO_RESOLUTION_PRESET_360p, CHIAKI_VIDEO_FPS_PRESET_30);
+
+    std::fill(registrationKey.begin(), registrationKey.end(), 0);
+    std::fill(rpKey.begin(), rpKey.end(), 0);
+
+    ChiakiErrorCode result = chiaki_session_init(&remoteSession, &connectInfo, &remoteSessionLog);
+    if (result != CHIAKI_ERR_SUCCESS) return JNI_FALSE;
+    remoteSession.event_cb = onRemoteSessionEvent;
+    remoteSession.event_cb_user = nullptr;
+    remoteSessionInitialized = true;
+    remoteSessionConnected.store(false, std::memory_order_release);
+
+    result = chiaki_session_start(&remoteSession);
+    if (result != CHIAKI_ERR_SUCCESS) {
+        chiaki_session_fini(&remoteSession);
+        remoteSessionInitialized = false;
+        return JNI_FALSE;
+    }
+    remoteSessionStarted = true;
+    return JNI_TRUE; // Session started; Connected is reported asynchronously by nativeSessionConnected().
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeSessionConnected(JNIEnv *, jobject) {
+    return remoteSessionConnected.load(std::memory_order_acquire) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeSendControllerMask(
+    JNIEnv *, jobject, jint buttonMask) {
+    std::lock_guard<std::mutex> lock(remoteSessionMutex);
+    if (!remoteSessionInitialized || !remoteSessionStarted ||
+        !remoteSessionConnected.load(std::memory_order_acquire)) return JNI_FALSE;
+    ChiakiControllerState state{};
+    chiaki_controller_state_set_idle(&state);
+    state.buttons = static_cast<uint32_t>(buttonMask);
+    return chiaki_session_set_controller_state(&remoteSession, &state) == CHIAKI_ERR_SUCCESS
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeRequestRestMode(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(remoteSessionMutex);
+    if (!remoteSessionInitialized || !remoteSessionStarted ||
+        !remoteSessionConnected.load(std::memory_order_acquire)) return JNI_FALSE;
+    return chiaki_session_goto_bed(&remoteSession) == CHIAKI_ERR_SUCCESS
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeStopControlSession(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(remoteSessionMutex);
+    remoteSessionConnected.store(false, std::memory_order_release);
+    if (remoteSessionInitialized && remoteSessionStarted) {
+        // Release every held control before stopping the transport.
+        ChiakiControllerState idle{};
+        chiaki_controller_state_set_idle(&idle);
+        chiaki_session_set_controller_state(&remoteSession, &idle);
+        chiaki_session_stop(&remoteSession);
+        chiaki_session_join(&remoteSession);
+    }
+    if (remoteSessionInitialized) {
+        chiaki_session_fini(&remoteSession);
+    }
+    remoteSessionInitialized = false;
+    remoteSessionStarted = false;
 }
