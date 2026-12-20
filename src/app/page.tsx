@@ -238,7 +238,7 @@ export default function Home() {
     } finally { setPs4Busy(false); }
   }
 
-  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP", key?: string) {
+  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) {
     const agentUid = ps4AgentUid.trim() || user?.uid || "";
     if (!db || !shop || !user || !selectedPs4 || !agentUid) {
       setNotice("اختر جهاز PS4 وأدخل UID جهاز Android المعتمد أولاً.");
@@ -271,26 +271,7 @@ export default function Home() {
   }
 
   async function tapPs4Key(key: string) {
-    if (ps4Busy) return;
-    const agentUid = ps4AgentUid.trim() || user?.uid || "";
-    if (!selectedPs4 || !agentUid) { setNotice("اختر جهاز PS4 وحدد حساب جهاز Android."); return; }
-    setPs4Busy(true); setNotice("");
-    try {
-      const commands = collection(db, "shops", shop!.id, "remoteCommands");
-      const enqueue = async (type: "KEY_DOWN" | "KEY_UP") => {
-        const ref = doc(commands);
-        await setDoc(ref, {
-          commandId: ref.id, deviceId: selectedPs4, agentUid,
-          requestedBy: user!.uid, type, key, status: "QUEUED",
-          issuedAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 90_000)
-        });
-      };
-      await enqueue("KEY_DOWN");
-      await enqueue("KEY_UP");
-      setNotice(`تم إرسال ضغطة زر ${key} إلى PS4.`);
-    } catch (error) {
-      setNotice("تعذر إرسال ضغطة الزر: " + (error instanceof Error ? error.message : "خطأ"));
-    } finally { setPs4Busy(false); }
+    await sendPs4Command("KEY_TAP", key);
   }
 
   async function signOut() {
