@@ -15,4 +15,7 @@ internal object NativePs4Engine {
 
     /** timeoutMs is clamped natively to 500..5000 ms. Call from a worker thread. */
     external fun nativeDiscover(timeoutMs: Int = 2500): String
+
+    /** Performs Chiaki local PS4 registration. Call only from a worker thread. */
+    external fun nativePair(host: String, target: Int, accountId: ByteArray, pin: String): String
 }
