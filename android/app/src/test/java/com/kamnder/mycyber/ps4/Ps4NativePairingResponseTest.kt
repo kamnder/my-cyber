@@ -17,17 +17,12 @@ class Ps4NativePairingResponseTest {
     @Test
     fun parsesAndValidatesNativeCredentialMaterial() {
         val record = parseNativePairingRecord(
-            """{"ok":true,"registrationKey":"00112233445566778899aabbccddeeff","registrationKeyType":1,"rpKey":"ffeeddccbbaa99887766554433221100","serverNickname":"PS4"}""",
+            """{"ok":true,"registrationKey":"0123456789abcdef","registrationKeyType":1,"rpKey":"ffeeddccbbaa99887766554433221100","serverNickname":"PS4"}""",
             console
         )
         assertEquals("console-1", record.consoleId)
         assertEquals("PS4", record.displayName)
-        assertArrayEquals(
-            byteArrayOf(0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
-                0x88.toByte(), 0x99.toByte(), 0xaa.toByte(), 0xbb.toByte(),
-                0xcc.toByte(), 0xdd.toByte(), 0xee.toByte(), 0xff.toByte()),
-            record.registrationKey
-        )
+        assertArrayEquals("0123456789abcdef".toByteArray(Charsets.US_ASCII), record.registrationKey)
         assertEquals(16, record.rpKey.size)
     }
 
