@@ -41,5 +41,9 @@ class Ps4RemoteCommandEnvelopeTest {
             command(type = Ps4RemoteCommandType.KEY_UP, key = Ps4RemoteKey.ENTER)
                 .validate(nowMillis = 2_000L)
         )
+        assertNull(
+            command(type = Ps4RemoteCommandType.KEY_TAP, key = Ps4RemoteKey.ENTER)
+                .validate(nowMillis = 2_000L)
+        )
     }
 }
