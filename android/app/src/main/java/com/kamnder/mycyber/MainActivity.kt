@@ -133,6 +133,11 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    override fun onPause() {
+        ps4Runtime?.releaseControlsOnBackground()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         ps4Runtime?.close()
         ps4Runtime = null
