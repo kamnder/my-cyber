@@ -57,11 +57,7 @@ class Ps4PairingService(
                     credential.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
                     "ps4_wake_credential_invalid"
                 }
-                val payload = JSONObject(NativePs4Engine.nativeWake(record.host, credential))
-                check(payload.optBoolean("ok", false)) {
-                    payload.optString("error").ifBlank { "ps4_wake_failed" }
-                }
-                Ps4OperationResult<Unit>(Ps4OperationState.SUCCEEDED, value = Unit)
+                parseNativeWakeResponse(NativePs4Engine.nativeWake(record.host, credential))
             }.getOrElse {
                 Ps4OperationResult<Unit>(
                     Ps4OperationState.FAILED,
@@ -80,6 +76,23 @@ class Ps4PairingService(
     companion object {
         private val SUPPORTED_PS4_TARGETS = setOf(800, 900, 1000)
     }
+}
+
+/**
+ * A successful Chiaki wake result confirms that the wake packet was sent successfully.
+ * It does not prove that the physical PS4 has completed waking; discovery/session state
+ * must confirm that separately.
+ */
+internal fun parseNativeWakeResponse(payload: String): Ps4OperationResult<Unit> {
+    val root = JSONObject(payload)
+    check(root.optBoolean("ok", false)) {
+        root.optString("error").ifBlank { "ps4_wake_failed" }
+    }
+    return Ps4OperationResult(
+        Ps4OperationState.SUCCEEDED,
+        value = Unit,
+        message = "wake_packet_sent_console_state_unconfirmed"
+    )
 }
 
 /** Converts native registration output into a validated local-only credential record. */
