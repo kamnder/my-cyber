@@ -63,8 +63,8 @@ std::string jsonEscape(const std::string &value) {
     std::ostringstream out;
     for (unsigned char c : value) {
         switch (c) {
-            case '"': out << "\\""; break;
-            case '\\': out << "\\\"; break;
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
             case '\n': out << "\\n"; break;
             case '\r': out << "\\r"; break;
             case '\t': out << "\\t"; break;
