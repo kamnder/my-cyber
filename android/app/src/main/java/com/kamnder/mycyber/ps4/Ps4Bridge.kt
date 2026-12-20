@@ -3,9 +3,10 @@ package com.kamnder.mycyber.ps4
 /**
  * First-party MY CYBER PS4 transport contract.
  *
- * The Android adapter currently implements bounded PS4 discovery through Chiaki/JNI.
- * Pairing, wake, active Remote Play input and Rest Mode remain unavailable until their
- * complete native flows are implemented. Never infer success from a queued command or send().
+ * The Android adapter implements bounded discovery, local Chiaki registration and
+ * the PS4 wake packet when its Android Keystore-backed pairing service is configured.
+ * Controller input and Rest Mode require an active Remote Play session. Never infer
+ * success from a queued command or a packet send alone.
  */
 interface Ps4Bridge {
     fun status(consoleId: String): Ps4BridgeStatus
