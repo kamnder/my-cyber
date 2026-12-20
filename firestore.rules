@@ -47,7 +47,7 @@ service cloud.firestore {
 
       // A shop owner explicitly authorizes each on-site Android bridge.
       match /remoteAgents/{agentUid} {
-        allow read: if signedIn() && request.auth.uid == agentUid && canAccessShop(shopId);
+        allow read: if signedIn() && (request.auth.uid == agentUid || isOwner(shopId));
         allow create: if isOwner(shopId) &&
           request.resource.data.keys().hasOnly(['agentUid', 'label', 'createdAt', 'enabled']) &&
           request.resource.data.agentUid == agentUid &&
