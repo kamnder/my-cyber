@@ -23,6 +23,9 @@ struct FoundConsole {
     std::string hostId;
 };
 std::mutex foundMutex;
+// Chiaki callback state is process-global; serialize complete discovery cycles so
+// concurrent bridge instances cannot clear or mix one another's console results.
+std::mutex discoveryCallMutex;
 std::vector<FoundConsole> found;
 
 std::string safe(const char *value) {
@@ -64,6 +67,7 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeCoreStatus(JNIEnv *env, jobje
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeDiscover(JNIEnv *env, jobject, jint timeoutMs) {
+    std::lock_guard<std::mutex> discoveryLock(discoveryCallMutex);
     const int boundedTimeout = std::max(500, std::min(static_cast<int>(timeoutMs), 5000));
     {
         std::lock_guard<std::mutex> lock(foundMutex);
