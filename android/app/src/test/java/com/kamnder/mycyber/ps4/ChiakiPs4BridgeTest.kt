@@ -10,7 +10,7 @@ class ChiakiPs4BridgeTest {
     @Test
     fun parsesDiscoveredConsoleAndUsesHostWhenHostIdIsMissing() {
         val result = parsePs4DiscoveryPayload(
-            """{"ok":true,"consoles":[{"host":"192.168.1.50","name":"Living Room","state":"STANDBY","hostId":""}]}"""
+            """{"ok":true,"consoles":[{"host":"192.168.1.50","name":"Living Room","state":"STANDBY","hostId":"","target":1000}]}"""
         )
 
         assertEquals(Ps4OperationState.SUCCEEDED, result.state)
@@ -19,6 +19,7 @@ class ChiakiPs4BridgeTest {
         assertEquals("192.168.1.50", console.host)
         assertEquals("Living Room", console.name)
         assertTrue(console.isStandby)
+        assertEquals(1000, console.target)
         assertNull(result.message)
     }
 
