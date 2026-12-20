@@ -71,3 +71,54 @@ owner review. Existing production rules remain unchanged until then.
 The shop Android host must stay powered on, online, signed in, and on the PS4's local network.
 If it is offline, remote commands must expire and report unavailable rather than claim success.
 The hosted website alone cannot route private-LAN packets to a PS4 behind the shop router.
+
+
+## Pinned Chiaki Remote Play session findings
+
+The pinned Momiji/Chiaki source exposes the required control path:
+- `ChiakiConnectInfo.regist_key` is exactly 16 bytes from `RegistHost.rpRegistKey`.
+- `ChiakiConnectInfo.morning` is exactly 16 bytes from `RegistHost.rpKey`.
+- A local session is created with `chiaki_session_init`, started with `chiaki_session_start`,
+  and reports readiness through `CHIAKI_EVENT_CONNECTED`.
+- Controller state is a complete `ChiakiControllerState` bitmask sent through
+  `chiaki_session_set_controller_state`; release is a subsequent state with the bit cleared.
+- Rest Mode is `chiaki_session_goto_bed`, and must be called only after CONNECTED.
+- The pinned API provides `CHIAKI_AUDIO_VIDEO_DISABLED = 3`, but the Android JNI sample
+  initializes media decoders and outputs unconditionally. MY CYBER must not reuse that JNI
+  implementation unchanged.
+
+### Control-only native adapter requirements
+
+Before enabling a session, the MY CYBER native adapter must:
+1. Copy the exact 16-byte registration key and 16-byte morning key from the encrypted vault;
+   reject missing, truncated, or malformed records. Do not derive one key from the other.
+2. Set `audio_video_disabled = CHIAKI_AUDIO_VIDEO_DISABLED` and patch Chiaki's session/media
+   initialization so audio/video receivers, decoders, microphone and surfaces are not allocated.
+   Preserve control-channel handshake, stream connection acknowledgement, heartbeat, feedback
+   sender, controller packets and disconnect handling.
+3. Own the native `ChiakiSession` behind a mutex-protected handle. Start and join on worker
+   threads; never block the Android UI thread.
+4. Track CONNECTED and QUIT events. Accept controller updates only while connected.
+5. Maintain a native held-button mask. KEY_DOWN sets one known bit; KEY_UP clears it;
+   release-all sends a zero state on timeout, backgrounding, disconnect and teardown.
+6. Call `chiaki_session_goto_bed` only after CONNECTED; then stop, join and finalize safely.
+7. Never report command success merely because JNI accepted a call. Acknowledge after the
+   corresponding Chiaki operation/event, otherwise return UNKNOWN or FAILED.
+
+### Exact PS4 key mapping
+
+The first-phase MY CYBER remote uses Chiaki's DualShock 4 bits:
+- ENTER = CROSS bit 0; BACK = CIRCLE/MOON bit 1.
+- LEFT/RIGHT/UP/DOWN = bits 4/5/6/7.
+- OPTIONS = bit 12; PS = bit 15.
+
+The existing Kotlin `Ps4ControllerState` aggregator and unit tests validate these masks and
+independent press/release behavior. They are not a transport: the native live-session adapter
+still has to consume the mask and call `chiaki_session_set_controller_state`.
+
+### Verification boundary
+
+The current successful CI run compiles the existing native discovery/pairing/wake slice. It does
+not prove the new session path, control-only media bypass, controller packets, or physical PS4
+behavior. Keep those capabilities unavailable until the dedicated native adapter and its tests
+are added and CI passes; a real console is still required for final hardware verification.
