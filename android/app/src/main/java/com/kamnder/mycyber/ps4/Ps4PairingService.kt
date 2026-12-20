@@ -1,0 +1,85 @@
+package com.kamnder.mycyber.ps4
+
+import org.json.JSONObject
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * Executes the local Chiaki registration flow and persists returned credentials
+ * only in the Android Keystore-backed vault. Never forward this response to Firebase.
+ */
+class Ps4PairingService(
+    private val vault: Ps4CredentialVault,
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+) {
+    fun pair(
+        console: Ps4Console,
+        accountIdHex: String,
+        pin: String,
+        callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
+    ) {
+        worker.execute {
+            val result = runCatching {
+                require(console.host.isNotBlank()) { "console_host_required" }
+                require(console.target in SUPPORTED_PS4_TARGETS) { "unsupported_ps4_system_version" }
+                val input = Ps4PairingInput.create(accountIdHex, pin)
+                val payload = try {
+                    NativePs4Engine.nativePair(console.host, console.target, input.accountIdBytes, input.pin)
+                } finally {
+                    input.accountIdBytes.fill(0)
+                }
+                val record = parseNativePairingRecord(payload, console)
+                vault.save(record)
+                Ps4OperationResult(
+                    Ps4OperationState.SUCCEEDED,
+                    value = Ps4PairedConsole(console.id, record.displayName)
+                )
+            }.getOrElse {
+                Ps4OperationResult<Ps4PairedConsole>(
+                    Ps4OperationState.FAILED,
+                    message = it.message?.takeIf { message -> message.matches(Regex("^[a-z0-9_]+$")) }
+                        ?: "ps4_pairing_failed"
+                )
+            }
+            runCatching { callback(result) }
+        }
+    }
+
+    fun close() {
+        worker.shutdownNow()
+    }
+
+    companion object {
+        private val SUPPORTED_PS4_TARGETS = setOf(800, 900, 1000)
+    }
+}
+
+/** Converts native registration output into a validated local-only credential record. */
+internal fun parseNativePairingRecord(payload: String, console: Ps4Console): Ps4RegistrationRecord {
+    val root = JSONObject(payload)
+    check(root.optBoolean("ok", false)) {
+        root.optString("error").ifBlank { "ps4_registration_failed" }
+    }
+    val registrationKey = decodeHexKey(root.getString("registrationKey"))
+    val rpKey = decodeHexKey(root.getString("rpKey"))
+    val keyType = root.getInt("registrationKeyType")
+    check(keyType >= 0) { "registration_key_type_invalid" }
+    return Ps4RegistrationRecord(
+        consoleId = console.id,
+        host = console.host,
+        displayName = root.optString("serverNickname")
+            .trim().ifEmpty { console.name.ifBlank { "PlayStation 4" } },
+        registrationKey = registrationKey,
+        registrationKeyType = keyType,
+        rpKey = rpKey
+    )
+}
+
+private fun decodeHexKey(value: String): ByteArray {
+    require(value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+        "registration_key_format_invalid"
+    }
+    return ByteArray(16) { index ->
+        value.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+    }
+}
