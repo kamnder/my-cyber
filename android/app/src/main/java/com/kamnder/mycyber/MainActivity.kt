@@ -33,13 +33,7 @@ class MainActivity : Activity() {
                 return
             }
             ps4Runtime = runtime
-            if (runtime.hasAuthenticatedMember()) {
-                runtime.startCommandListener {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "تعذر استقبال أوامر PS4.", Toast.LENGTH_LONG).show()
-                    }
-                }
-            } else {
+            if (!runtime.hasAuthenticatedMember()) {
                 showAgentSignIn(runtime)
             }
         }
