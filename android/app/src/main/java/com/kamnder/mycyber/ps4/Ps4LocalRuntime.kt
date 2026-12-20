@@ -55,6 +55,8 @@ class Ps4LocalRuntime(
 
     fun hasAuthenticatedMember(): Boolean = auth.currentUser != null
 
+    fun releaseControlsOnBackground() = bridge.releaseControlsOnBackground()
+
     fun isShopConfigured(): Boolean = shopId.isNotBlank()
 
     @Synchronized
