@@ -26,7 +26,9 @@ class Ps4CredentialVault(context: Context) {
     fun save(record: Ps4RegistrationRecord) {
         require(record.consoleId.isNotBlank()) { "console_id_required" }
         require(record.host.isNotBlank()) { "console_host_required" }
-        require(record.registrationKey.size == REGISTRATION_KEY_BYTES) { "registration_key_size_invalid" }
+        require(isValidRegistrationCredential(record.registrationKey)) {
+            "registration_credential_format_invalid"
+        }
         require(record.registrationKeyType >= 0) { "registration_key_type_invalid" }
         require(record.rpKey.size == REGISTRATION_KEY_BYTES) { "rp_key_size_invalid" }
 
@@ -67,13 +69,18 @@ class Ps4CredentialVault(context: Context) {
         check(storedId == consoleId) { "credential_identity_mismatch" }
         val registrationKey = Base64.decode(payload.getString("registrationKey"), Base64.NO_WRAP)
         val rpKey = Base64.decode(payload.getString("rpKey"), Base64.NO_WRAP)
-        check(registrationKey.size == REGISTRATION_KEY_BYTES) { "registration_key_size_invalid" }
+        val normalizedRegistrationKey = registrationKey.copyOfRange(
+            0, registrationKey.indexOfLast { it.toInt() != 0 } + 1
+        )
+        check(isValidRegistrationCredential(normalizedRegistrationKey)) {
+            "registration_credential_format_invalid"
+        }
         check(rpKey.size == REGISTRATION_KEY_BYTES) { "rp_key_size_invalid" }
         return Ps4RegistrationRecord(
             consoleId = storedId,
             host = payload.getString("host"),
             displayName = payload.optString("displayName", "PlayStation 4"),
-            registrationKey = registrationKey,
+            registrationKey = normalizedRegistrationKey,
             registrationKeyType = payload.getInt("registrationKeyType"),
             rpKey = rpKey
         )
@@ -83,6 +90,14 @@ class Ps4CredentialVault(context: Context) {
     fun delete(consoleId: String) {
         if (consoleId.isNotBlank()) {
             check(preferences.edit().remove(consoleId).commit()) { "credential_delete_failed" }
+        }
+    }
+
+    private fun isValidRegistrationCredential(value: ByteArray): Boolean {
+        if (value.isEmpty() || value.size > 16) return false
+        return value.all {
+            val ch = it.toInt().toChar()
+            ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F'
         }
     }
 
