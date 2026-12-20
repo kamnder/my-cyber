@@ -239,7 +239,8 @@ export default function Home() {
   }
 
   async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP", key?: string) {
-    if (!db || !shop || !user || !selectedPs4 || !ps4AgentUid.trim()) {
+    const agentUid = ps4AgentUid.trim() || user?.uid || "";
+    if (!db || !shop || !user || !selectedPs4 || !agentUid) {
       setNotice("اختر جهاز PS4 وأدخل UID جهاز Android المعتمد أولاً.");
       return;
     }
@@ -251,7 +252,7 @@ export default function Home() {
       await setDoc(commandRef, {
         commandId: commandRef.id,
         deviceId: selectedPs4,
-        agentUid: ps4AgentUid.trim(),
+        agentUid,
         requestedBy: user.uid,
         type,
         ...(key ? { key } : {}),
@@ -271,13 +272,15 @@ export default function Home() {
 
   async function tapPs4Key(key: string) {
     if (ps4Busy) return;
+    const agentUid = ps4AgentUid.trim() || user?.uid || "";
+    if (!selectedPs4 || !agentUid) { setNotice("اختر جهاز PS4 وحدد حساب جهاز Android."); return; }
     setPs4Busy(true); setNotice("");
     try {
       const commands = collection(db, "shops", shop!.id, "remoteCommands");
       const enqueue = async (type: "KEY_DOWN" | "KEY_UP") => {
         const ref = doc(commands);
         await setDoc(ref, {
-          commandId: ref.id, deviceId: selectedPs4, agentUid: ps4AgentUid.trim(),
+          commandId: ref.id, deviceId: selectedPs4, agentUid,
           requestedBy: user!.uid, type, key, status: "QUEUED",
           issuedAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 90_000)
         });
@@ -344,16 +347,16 @@ export default function Home() {
           <section className="panel" id="ps4-remote">
             <div className="panel-heading"><div><h2>ريموت PS4</h2><p>أوامر مباشرة عبر جهاز Android الموجود في المحل.</p></div><Gamepad2 size={20}/></div>
             {shop.ownerId === user.uid && <form className="shop-settings-form" onSubmit={authorizePs4Agent}>
-              <label>UID حساب Firebase على جهاز Android<input required minLength={10} value={ps4AgentUid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID من حساب جهاز المحل"/></label>
+              <label>UID حساب Firebase على جهاز Android<input required minLength={10} value={ps4AgentUid || user.uid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID من حساب جهاز المحل"/></label>
               <label>اسم جهاز المحل<input maxLength={80} value={ps4AgentLabel} onChange={e=>setPs4AgentLabel(e.target.value)}/></label>
               <button className="secondary-btn" disabled={ps4Busy}>اعتماد / تفعيل جهاز Android</button>
             </form>}
             <div className="operations-grid">
               <div className="operation-card">
                 <label>جهاز PS4<select value={selectedPs4} onChange={e=>setSelectedPs4(e.target.value)}><option value="">اختر جهاز PS4</option>{devices.filter(d=>d.type==="PS4").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-                <label>UID جهاز Android المعتمد<input value={ps4AgentUid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID حساب جهاز المحل"/></label>
+                <label>UID جهاز Android المعتمد<input value={ps4AgentUid || user.uid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID حساب جهاز المحل"/></label>
                 <div className="modal-actions">
-                  <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
+                  <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || !(ps4AgentUid.trim() || user.uid)} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
                   <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
                 </div>
               </div>
