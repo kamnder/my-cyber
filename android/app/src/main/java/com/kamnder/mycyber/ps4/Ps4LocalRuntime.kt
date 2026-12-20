@@ -53,6 +53,29 @@ class Ps4LocalRuntime(
             .addOnFailureListener(onComplete)
     }
 
+    fun discoverConsoles(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
+        bridge.discover(callback)
+    }
+
+    /** Pair a discovered console under the Firestore device ID used by remote commands. */
+    fun pairConsole(
+        deviceId: String,
+        discovered: Ps4Console,
+        pin: String,
+        accountIdHex: String,
+        callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
+    ) {
+        require(deviceId.isNotBlank()) { "ps4_device_id_required" }
+        val localIdentity = discovered.copy(id = deviceId)
+        bridge.pair(localIdentity, pin, accountIdHex) { result ->
+            if (result.state == Ps4OperationState.SUCCEEDED) {
+                callback(result.copy(value = Ps4PairedConsole(deviceId, result.value?.displayName ?: discovered.name)))
+            } else {
+                callback(result)
+            }
+        }
+    }
+
     fun hasAuthenticatedMember(): Boolean = auth.currentUser != null
 
     fun releaseControlsOnBackground() = bridge.releaseControlsOnBackground()
