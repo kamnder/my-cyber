@@ -23,6 +23,16 @@ class ChiakiPs4BridgeTest {
     }
 
     @Test
+    fun parsesChiakiNativeLowercaseStandbyState() {
+        val result = parsePs4DiscoveryPayload(
+            """{"ok":true,"consoles":[{"host":"192.168.1.51","name":"PS4","state":"standby","hostId":"console-1"}]}"""
+        )
+
+        assertEquals(Ps4OperationState.SUCCEEDED, result.state)
+        assertTrue(result.value!!.single().isStandby)
+    }
+
+    @Test
     fun skipsMalformedEntriesAndEntriesWithoutHost() {
         val result = parsePs4DiscoveryPayload(
             """{"ok":true,"consoles":[null,{"host":"","name":"No host"},{"host":"10.0.0.8","name":"","state":"READY"}]}"""
