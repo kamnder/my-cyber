@@ -10,7 +10,8 @@ import java.util.concurrent.Executors
  * deliberately remain unavailable until their complete Chiaki flows are implemented.
  */
 class ChiakiPs4Bridge(
-    private val discoveryTimeoutMs: Int = 2500
+    private val discoveryTimeoutMs: Int = 2500,
+    private val pairingService: Ps4PairingService? = null
 ) : Ps4Bridge {
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -34,8 +35,16 @@ class ChiakiPs4Bridge(
     override fun pair(
         console: Ps4Console,
         pin: String,
+        accountIdHex: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
-    ) = callback(notImplemented("pairing_not_integrated"))
+    ) {
+        val service = pairingService
+        if (service == null) {
+            callback(notImplemented("pairing_service_not_configured"))
+        } else {
+            service.pair(console, accountIdHex, pin, callback)
+        }
+    }
 
     override fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) =
         callback(notImplemented("wake_not_integrated"))
