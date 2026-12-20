@@ -6,9 +6,9 @@ import java.util.concurrent.Executors
 /**
  * First native-backed slice of the PS4 bridge.
  *
- * Discovery and the local Chiaki registration flow are implemented. Registration
- * credentials are saved only through the Android Keystore-backed pairing service.
- * Wake, active Remote Play input and Rest Mode remain unavailable until implemented.
+ * Discovery, local registration and the Chiaki PS4 wake packet are implemented.
+ * Registration credentials remain in the Android Keystore-backed local vault.
+ * Active Remote Play input and Rest Mode still require a live Remote Play session.
  */
 class ChiakiPs4Bridge(
     private val discoveryTimeoutMs: Int = 2500,
@@ -47,8 +47,11 @@ class ChiakiPs4Bridge(
         }
     }
 
-    override fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) =
-        callback(notImplemented("wake_not_integrated"))
+    override fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) {
+        val service = pairingService
+        if (service == null) callback(notImplemented("pairing_service_not_configured"))
+        else service.wake(consoleId, callback)
+    }
 
     override fun sendKey(
         consoleId: String,
