@@ -9,14 +9,14 @@ import {
   Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, Timestamp, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, limit, onSnapshot, query as firestoreQuery, serverTimestamp, setDoc, Timestamp, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
 type DeviceType = "PS5" | "PS4" | "PC" | "Smart TV";
 type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
-type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "available" | "running" | "maintenance"; hourlyRatePiasters: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
+type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "available" | "running" | "maintenance"; hourlyRatePiasters: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };\ntype Ps4RemoteCommand = { id: string; type: string; key?: string; status: string; resultMessage?: string; issuedAt?: { toDate?: () => Date } };
 
 const navItems = [
   { label: "لوحة التحكم", icon: LayoutDashboard, target: "dashboard", active: true },
@@ -55,7 +55,7 @@ export default function Home() {
   const [ps4AgentUid, setPs4AgentUid] = useState("");
   const [ps4AgentLabel, setPs4AgentLabel] = useState("جهاز المحل");
   const [selectedPs4, setSelectedPs4] = useState("");
-  const [ps4Busy, setPs4Busy] = useState(false);
+  const [ps4Busy, setPs4Busy] = useState(false);\n  const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
 
   const loadWorkspace = useCallback(async () => {
     const uid = auth?.currentUser?.uid;
@@ -115,7 +115,7 @@ export default function Home() {
     return unsubscribe;
   }, [auth, db, loadWorkspace]);
 
-  const filtered = useMemo(() => devices.filter(d => d.name.toLowerCase().includes(query.toLowerCase())), [devices, query]);
+  useEffect(() => {\n    if (!db || !shop?.id || !user?.uid) { setPs4Commands([]); return; }\n    const recentCommands = firestoreQuery(\n      collection(db, "shops", shop.id, "remoteCommands"),\n      where("requestedBy", "==", user.uid),\n      limit(10)\n    );\n    return onSnapshot(recentCommands, snapshot => {\n      setPs4Commands(snapshot.docs.map(item => {\n        const data = item.data() as Omit<Ps4RemoteCommand, "id">;\n        return { id: item.id, ...data };\n      }));\n    }, error => {\n      setNotice("تعذر تحديث حالة أوامر PS4: " + error.message);\n    });\n  }, [db, shop?.id, user?.uid]);\n\n  const filtered = useMemo(() => devices.filter(d => d.name.toLowerCase().includes(query.toLowerCase())), [devices, query]);
   const activeCount = devices.filter(d => d.status === "يعمل الآن").length;
   const freeCount = devices.filter(d => d.status === "متاح").length;
   const minimumRate = devices.length ? Math.min(...devices.map(device => device.rate)) : null;
@@ -358,7 +358,7 @@ export default function Home() {
                 <small>أزرار الاتجاهات والتأكيد تعمل بعد اتصال جلسة التحكم المحلية بالـ PS4.</small>
               </div>
             </div>
-            <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
+            <div className="operation-card" style={{marginTop:16}}>\n              <h3>آخر أوامر الريموت</h3>\n              {ps4Commands.length === 0 ? <small>لا توجد أوامر مرسلة من هذا الحساب حتى الآن.</small> : <div className="command-history">{ps4Commands.map(command => <div key={command.id} className="alert-line"><span>{command.type}{command.key ? ` • ${command.key}` : ""}</span><b>{command.status === "QUEUED" ? "في الانتظار" : command.status === "RUNNING" ? "قيد التنفيذ" : command.status === "SUCCEEDED" ? "نجح" : command.status === "FAILED" ? "فشل" : command.status === "EXPIRED" ? "انتهت المهلة" : command.status}</b>{command.resultMessage && <small>{command.resultMessage}</small>}</div>)}</div>}\n            </div>\n            <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
           </section>
           <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
           <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
