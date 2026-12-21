@@ -86,15 +86,20 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   }, [preferredDeviceId, devices, onDeviceSelected]);
 
   useEffect(() => {
-    sessions.forEach(session => {
-      if (getSessionRemainingMs(session, tick) === 0 && !alarmed.current.has(session.id)) {
-        alarmed.current.add(session.id);
-        const played = playSessionAlarm();
-        setMessage(played ? `انتهى وقت جلسة ${session.deviceName}. يمكنك تمديدها أو إنهاؤها.` : `انتهى وقت جلسة ${session.deviceName}. فعّل الصوت من زر بدء الجلسة في المرة القادمة.`);
-        if ("Notification" in window && Notification.permission === "granted") new Notification("انتهى وقت الجلسة", { body: `انتهى الوقت المحدد للجهاز ${session.deviceName}` });
-      }
-    });
-  }, [sessions, tick]);
+    if (busy) return;
+    const expiredSession = sessions.find(session =>
+      getSessionRemainingMs(session, tick) === 0 && !alarmed.current.has(session.id)
+    );
+    if (!expiredSession) return;
+
+    // Claim this session before starting the async close to prevent duplicate invoices.
+    alarmed.current.add(expiredSession.id);
+    playSessionAlarm();
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification("انتهى وقت الجلسة", { body: `سيتم إنهاء جلسة ${expiredSession.deviceName} وإظلام الشاشة تلقائياً.` });
+    }
+    void finishSession(expiredSession, true);
+  }, [sessions, tick, busy]);
 
   const summary = useMemo(() => summarizeLedger(ledger), [ledger]);
   const netProfit = summary.sessionIncome - summary.expenses;
@@ -194,7 +199,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     finally { setBusy(false); }
   }
 
-  async function finishSession(session: SessionRecord) {
+  async function finishSession(session: SessionRecord, automatic = false) {
     if (busy) return;
     setBusy(true); setMessage("");
     const now = Date.now();
@@ -225,19 +230,21 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
           transaction.set(transactionRef, incomeData);
         });
       }
-      alarmed.current.delete(session.id);
       const tvCommandQueued = sendLocalTvState(session.deviceName, false);
       const duration = formatDuration(Math.max(0, now - session.startedAt));
       setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
       if (navigator.onLine) {
-        setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : ""));
+        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
         await Promise.all([refresh(true), onRefresh()]);
       } else {
-        setMessage(`انتهت الجلسة. الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : ""));
+        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
         void onRefresh();
       }
-      window.setTimeout(() => window.print(), 350);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر إنهاء الجلسة. تحقق من صلاحيات قاعدة البيانات."); }
+      if (!automatic) window.setTimeout(() => window.print(), 350);
+    } catch (error) {
+      if (automatic) alarmed.current.delete(session.id);
+      setMessage(error instanceof Error ? error.message : "تعذر إنهاء الجلسة. تحقق من صلاحيات قاعدة البيانات.");
+    }
     finally { setBusy(false); }
   }
 
