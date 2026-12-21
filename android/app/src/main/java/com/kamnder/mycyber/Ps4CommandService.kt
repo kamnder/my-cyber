@@ -47,8 +47,9 @@ class Ps4CommandService : Service() {
             }
         }
 
-        ps4Runtime?.takeIf { it.hasAuthenticatedMember() }?.startCommandListener {
-            // Android notification remains visible; listener errors are not reported as success.
+        ps4Runtime?.takeIf { it.hasAuthenticatedMember() }?.startCommandListener { error ->
+            android.util.Log.e("MY_CYBER_PS4", "PS4 command listener failed", error)
+            updateNotification("تعذر الاتصال بأوامر PS4. افتح التطبيق للتحقق من الحساب والاتصال.")
         }
         return START_STICKY
     }
@@ -64,6 +65,25 @@ class Ps4CommandService : Service() {
         ps4Runtime?.close()
         ps4Runtime = null
         super.onDestroy()
+    }
+
+    private fun updateNotification(message: String) {
+        val notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("MY CYBER")
+            .setContentText(message)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
     private fun startAsForeground() {

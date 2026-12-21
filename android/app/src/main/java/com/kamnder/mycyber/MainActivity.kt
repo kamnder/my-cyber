@@ -152,7 +152,7 @@ class MainActivity : Activity() {
 
     private fun showPs4PairCredentials(runtime: Ps4LocalRuntime, console: com.kamnder.mycyber.ps4.Ps4Console) {
         val accountId = EditText(this).apply {
-            hint = "Account ID بصيغة 16 خانة Hex"
+            hint = "PSN Account ID بصيغة 16 خانة Hex"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         val pin = EditText(this).apply {
@@ -198,7 +198,7 @@ class MainActivity : Activity() {
     }
     private fun showAgentSignIn(runtime: Ps4LocalRuntime) {
         val email = EditText(this).apply {
-            hint = "البريد الإلكتروني لحساب عضو المحل"
+            hint = "البريد الإلكتروني لحساب صاحب المحل"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
         val password = EditText(this).apply {
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("تسجيل دخول جهاز المحل")
-            .setMessage("استخدم حساب عضو مخوّل في هذا المحل. كلمة المرور لا تُحفظ في التطبيق.")
+            .setMessage("استخدم حساب صاحب المحل نفسه المعتمد في لوحة MY CYBER لإتمام اقتران PS4 واستقبال أوامره. كلمة المرور لا تُحفظ في التطبيق.")
             .setView(layout)
             .setNegativeButton("لاحقاً", null)
             .setPositiveButton("تسجيل الدخول", null)

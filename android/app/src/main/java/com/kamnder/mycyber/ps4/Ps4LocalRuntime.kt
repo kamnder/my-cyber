@@ -74,51 +74,82 @@ class Ps4LocalRuntime(
             return
         }
 
+        val shopRef = firestore.collection("shops").document(shopId)
+        val memberRef = shopRef.collection("members").document(uid)
+        val agentRef = shopRef.collection("remoteAgents").document(uid)
         val deviceId = stableDeviceId(discovered.id)
+        val deviceRef = shopRef.collection("devices").document(deviceId)
         val localIdentity = discovered.copy(id = deviceId)
-        bridge.pair(localIdentity, pin, accountIdHex) { paired ->
-            if (paired.state != Ps4OperationState.SUCCEEDED) {
-                callback(paired)
-                return@pair
+
+        // The shop owner authorizes the on-site Android bridge before local pairing.
+        firestore.runTransaction { transaction ->
+            val shop = transaction.get(shopRef)
+            val member = transaction.get(memberRef)
+            if (!shop.exists() || shop.getString("ownerId") != uid || !member.exists()) {
+                throw IllegalStateException("shop_owner_membership_required")
             }
-
-            val memberRef = firestore.collection("shops").document(shopId)
-                .collection("members").document(uid)
-            val deviceRef = firestore.collection("shops").document(shopId)
-                .collection("devices").document(deviceId)
-            val now = com.google.firebase.firestore.FieldValue.serverTimestamp()
-
-            firestore.runTransaction { transaction ->
-                val membership = transaction.get(memberRef)
-                if (!membership.exists()) {
-                    throw IllegalStateException("shop_membership_required")
+            val agent = transaction.get(agentRef)
+            if (agent.exists() && agent.getBoolean("enabled") != true) {
+                throw IllegalStateException("android_agent_disabled_by_owner")
+            }
+            if (!agent.exists()) {
+                transaction.set(agentRef, mapOf(
+                    "agentUid" to uid,
+                    "label" to "MY CYBER Android Bridge",
+                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                    "enabled" to true
+                ))
+            }
+            true
+        }.addOnSuccessListener {
+            bridge.pair(localIdentity, pin, accountIdHex) { paired ->
+                if (paired.state != Ps4OperationState.SUCCEEDED) {
+                    callback(paired)
+                    return@pair
                 }
-                val existing = transaction.get(deviceRef)
-                if (existing.exists()) {
-                    if (existing.getString("deviceType") != "PS4") {
-                        throw IllegalStateException("device_identity_conflict")
+                firestore.runTransaction { transaction ->
+                    val shop = transaction.get(shopRef)
+                    val member = transaction.get(memberRef)
+                    val agent = transaction.get(agentRef)
+                    if (!shop.exists() || shop.getString("ownerId") != uid ||
+                        !member.exists() || !agent.exists() || agent.getBoolean("enabled") != true) {
+                        throw IllegalStateException("shop_agent_authorization_required")
                     }
-                    if (existing.getString("ps4PairingState") != "paired") {
+                    val existing = transaction.get(deviceRef)
+                    if (existing.exists() &&
+                        (existing.getString("deviceType") != "PS4" ||
+                            existing.getString("ps4PairingState") != "paired" ||
+                            existing.getString("ps4PairedByUid") != uid)) {
                         throw IllegalStateException("untrusted_existing_ps4_record")
                     }
+                    if (!existing.exists()) {
+                        val now = com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        transaction.set(deviceRef, mapOf(
+                            "name" to (paired.value?.displayName ?: discovered.name.ifBlank { "PlayStation 4" }),
+                            "deviceType" to "PS4",
+                            "ps4PairingState" to "paired",
+                            "ps4PairedByUid" to uid,
+                            "ps4PairedAt" to now,
+                            "createdAt" to now,
+                            "updatedAt" to now
+                        ))
+                    }
+                    true
+                }.addOnSuccessListener {
+                    // Reattach now that the Android bridge has been authorized in Firestore.
+                    startCommandListener { error ->
+                        android.util.Log.e("MY_CYBER_PS4", "Could not restart PS4 command listener after pairing", error)
+                    }
+                    callback(paired.copy(value = Ps4PairedConsole(
+                        deviceId,
+                        paired.value?.displayName ?: discovered.name.ifBlank { "PlayStation 4" }
+                    )))
+                }.addOnFailureListener {
+                    callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "ps4_device_registration_failed"))
                 }
-
-                val fields = mutableMapOf<String, Any>(
-                    "name" to (paired.value?.displayName ?: discovered.name.ifBlank { "PlayStation 4" }),
-                    "deviceType" to "PS4",
-                    "ps4PairingState" to "paired",
-                    "ps4PairedByUid" to uid,
-                    "ps4PairedAt" to now,
-                    "updatedAt" to now
-                )
-                if (!existing.exists()) fields["createdAt"] = now
-                transaction.set(deviceRef, fields, com.google.firebase.firestore.SetOptions.merge())
-                true
-            }.addOnSuccessListener {
-                callback(paired.copy(value = Ps4PairedConsole(deviceId, paired.value?.displayName ?: discovered.name)))
-            }.addOnFailureListener {
-                callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "ps4_device_registration_failed"))
             }
+        }.addOnFailureListener {
+            callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "shop_agent_authorization_failed"))
         }
     }
 

@@ -15,8 +15,8 @@ import OperationsPanel from "@/components/OperationsPanel";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
 type DeviceType = "PS5" | "PS4" | "PC" | "Smart TV";
-type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
-type DbDevice = { id: string; name: string; deviceType: DeviceType; status: "available" | "running" | "maintenance"; hourlyRatePiasters: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
+type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
+type DbDevice = { id: string; name: string; deviceType: DeviceType; status?: "available" | "running" | "maintenance"; hourlyRatePiasters?: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
 type Ps4RemoteCommand = { id: string; type: string; key?: string; status: string; resultMessage?: string; issuedAt?: { toDate?: () => Date } };
 
 const navItems = [
@@ -27,7 +27,7 @@ const navItems = [
   { label: "بيانات المحل", icon: SlidersHorizontal, target: "shop-settings" }
 ];
 
-const statusToArabic: Record<DbDevice["status"], DeviceStatus> = {
+const statusToArabic: Record<"available" | "running" | "maintenance", DeviceStatus> = {
   available: "متاح", running: "يعمل الآن", maintenance: "صيانة"
 };
 export default function Home() {
@@ -53,9 +53,9 @@ export default function Home() {
   const [newRate, setNewRate] = useState("50");
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
-  const [ps4AgentUid, setPs4AgentUid] = useState("");
   const [selectedPs4, setSelectedPs4] = useState("");
   const [ps4Busy, setPs4Busy] = useState(false);
+  const [ps4RateInput, setPs4RateInput] = useState("");
   const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
 
   const loadWorkspace = useCallback(async () => {
@@ -82,8 +82,8 @@ export default function Home() {
       setDevices(deviceSnapshot.docs.map(item => {
         const d = item.data() as DbDevice;
         return {
-          id: item.id, name: d.name, type: d.deviceType, status: statusToArabic[d.status],
-          rate: Number(d.hourlyRatePiasters ?? 0) / 100, smartTvPlatform: d.smartTvPlatform, smartTvBrand: d.smartTvBrand, controlState: d.controlState
+          id: item.id, name: d.name, type: d.deviceType, status: statusToArabic[d.status ?? "maintenance"],
+          rate: d.hourlyRatePiasters == null ? null : Number(d.hourlyRatePiasters) / 100, smartTvPlatform: d.smartTvPlatform, smartTvBrand: d.smartTvBrand, controlState: d.controlState, ps4PairingState: d.ps4PairingState, ps4PairedByUid: d.ps4PairedByUid
         };
       }));
     } catch (error) {
@@ -136,7 +136,8 @@ export default function Home() {
   const filtered = useMemo(() => devices.filter(d => d.name.toLowerCase().includes(query.toLowerCase())), [devices, query]);
   const activeCount = devices.filter(d => d.status === "يعمل الآن").length;
   const freeCount = devices.filter(d => d.status === "متاح").length;
-  const minimumRate = devices.length ? Math.min(...devices.map(device => device.rate)) : null;
+  const configuredRates = devices.map(device => device.rate).filter((rate): rate is number => rate !== null);
+  const minimumRate = configuredRates.length ? Math.min(...configuredRates) : null;
 
   async function handleAuth(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -237,9 +238,87 @@ export default function Home() {
     reader.readAsDataURL(file);
   }
 
-  async function authorizePs4Agent(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setNotice("UID alone does not prove PS4 pairing. Pair from Android first."); }
+  async function authorizePs4Agent() {
+    if (!db || !shop || !user || shop.ownerId !== user.uid) {
+      setNotice("اعتماد هاتف المحل متاح لصاحب المحل فقط.");
+      return;
+    }
+    const agentUid = user.uid;
+    if (agentUid !== user.uid) {
+      setNotice("سجّل تطبيق Android بحساب صاحب المحل نفسه لإتمام الاقتران.");
+      return;
+    }
+    setPs4Busy(true);
+    try {
+      await setDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid), {
+        agentUid, label: "MY CYBER Android Bridge", enabled: true
+      }, { merge: true });
+      setNotice("تم اعتماد هاتف المحل. أكمل الاقتران المحلي من تطبيق Android.");
+    } catch (error) {
+      setNotice("تعذر اعتماد هاتف المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setPs4Busy(false); }
+  }
 
-  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) { void type; void key; setNotice("PS4 controls remain locked until Android confirms real pairing."); }
+  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) {
+    if (!db || !shop || !user || !selectedPs4) return;
+    const device = devices.find(item => item.id === selectedPs4 && item.type === "PS4");
+    const agentUid = user.uid;
+    if (!device || device.ps4PairingState !== "paired" || device.ps4PairedByUid !== agentUid) {
+      setNotice("هذا الجهاز غير مقترن أو غير مرتبط بهاتف المحل المعتمد.");
+      return;
+    }
+    if (shop.ownerId !== user.uid || agentUid !== user.uid) {
+      setNotice("أوامر PS4 متاحة لصاحب المحل بعد اعتماد هاتف Android.");
+      return;
+    }
+    if (type.startsWith("KEY_") && !["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "OPTIONS", "PS"].includes(key ?? "")) {
+      setNotice("زر التحكم غير صالح.");
+      return;
+    }
+    setPs4Busy(true);
+    try {
+      const agent = await getDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid));
+      if (!agent.exists() || agent.data().enabled !== true) throw new Error("هاتف المحل غير معتمد أو تم تعطيله.");
+      const issuedAt = Timestamp.now();
+      const commandRef = doc(collection(db, "shops", shop.id, "remoteCommands"));
+      await setDoc(commandRef, {
+        commandId: commandRef.id,
+        deviceId: selectedPs4,
+        agentUid,
+        requestedBy: user.uid,
+        type,
+        ...(key ? { key } : {}),
+        status: "QUEUED",
+        issuedAt,
+        expiresAt: Timestamp.fromMillis(issuedAt.toMillis() + 60_000)
+      });
+      setNotice("تم إرسال الأمر إلى هاتف المحل. انتظر نتيجة التنفيذ.");
+    } catch (error) {
+      setNotice("تعذر إرسال أمر PS4: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setPs4Busy(false); }
+  }
+
+  async function savePs4Rate() {
+    if (!db || !shop || !user || shop.ownerId !== user.uid || !selectedPs4) return;
+    const device = devices.find(item => item.id === selectedPs4 && item.type === "PS4");
+    const rate = Number(ps4RateInput);
+    if (!device || device.ps4PairingState !== "paired" || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) {
+      setNotice("أدخل سعراً صحيحاً للساعة بعد إتمام اقتران PS4.");
+      return;
+    }
+    setPs4Busy(true);
+    try {
+      await setDoc(doc(db, "shops", shop.id, "devices", selectedPs4), {
+        hourlyRatePiasters: Math.round(rate * 100),
+        ...(device.status === "صيانة" && device.rate === null ? { status: "available" } : {}),
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      setNotice("تم حفظ سعر ساعة PS4. أصبح الجهاز متاحاً لفتح الجلسات.");
+      await loadWorkspace();
+    } catch (error) {
+      setNotice("تعذر حفظ سعر PS4: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setPs4Busy(false); }
+  }
 
   async function tapPs4Key(key: string) {
     await sendPs4Command("KEY_TAP", key);
@@ -293,33 +372,35 @@ export default function Home() {
           <section className="panel devices-panel" id="devices">
             <div className="panel-heading"><div><h2>الأجهزة</h2><p>حالة جميع الأجهزة المسجلة في محلك</p></div><button className="secondary-btn" onClick={() => setShowAdd(true)}><SlidersHorizontal size={16}/> إضافة / إدارة الأجهزة</button></div>
             <div className="toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم الجهاز..."/></div><span className="device-total">{filtered.length} جهاز</span></div>
-            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type === "Smart TV" ? `${device.smartTvBrand ?? "شاشة"} • ${device.smartTvPlatform ?? "نظام غير محدد"}` : device.type} <span>•</span> {device.rate.toFixed(2)} ج / ساعة</div>{device.type === "Smart TV" && <div className="device-type">التحكم: {device.controlState === "connected" ? "مرتبط" : "غير مفعّل — يحتاج إعداداً واختباراً"}</div>}<div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button></div></article>)}</div>
+            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type === "Smart TV" ? `${device.smartTvBrand ?? "شاشة"} • ${device.smartTvPlatform ?? "نظام غير محدد"}` : device.type} <span>•</span> {device.rate === null ? "السعر غير محدد" : `${device.rate.toFixed(2)} ج / ساعة`}</div>{device.type === "Smart TV" && <div className="device-type">التحكم: {device.controlState === "connected" ? "مرتبط" : "غير مفعّل — يحتاج إعداداً واختباراً"}</div>}<div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
           </section>
           <section className="panel" id="ps4-remote">
             <div className="panel-heading"><div><h2>ريموت PS4</h2><p>أوامر مباشرة عبر جهاز Android الموجود في المحل.</p></div><Gamepad2 size={20}/></div>
             <div className="operations-grid">
               <div className="operation-card">
-                <label>جهاز PS4<select value={selectedPs4} onChange={e=>setSelectedPs4(e.target.value)}><option value="">اختر جهاز PS4</option>{devices.filter(d=>d.type==="PS4").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-                <label>UID جهاز Android المعتمد<input value={ps4AgentUid || user.uid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID حساب جهاز المحل"/></label>
+                <label>جهاز PS4<select value={selectedPs4} onChange={e=>{setSelectedPs4(e.target.value);const found=devices.find(d=>d.id===e.target.value);setPs4RateInput(found?.rate == null ? "" : String(found.rate));}}><option value="">اختر جهاز PS4</option>{devices.filter(d=>d.type==="PS4").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                <label>سعر الساعة بالجنيه المصري<input type="number" min="0" step="0.01" value={ps4RateInput} onChange={e=>setPs4RateInput(e.target.value)} placeholder="أدخل سعر الساعة"/></label>
+                <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void savePs4Rate()}>حفظ سعر الساعة</button>
+                <button type="button" className="secondary-btn" disabled={ps4Busy} onClick={()=>void authorizePs4Agent()}>اعتماد هاتف المحل</button>
                 <div className="modal-actions">
-                  <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || !(ps4AgentUid.trim() || user.uid)} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !(ps4AgentUid.trim() || user.uid)} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
+                  <button type="button" className="primary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void sendPs4Command("WAKE")} >تشغيل PS4</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void sendPs4Command("REST_MODE")}>وضع الاستعداد</button>
                 </div>
               </div>
               <div className="operation-card">
                 <h3>أزرار التحكم</h3>
                 <div className="ps4-pad" style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(54px,1fr))",gap:8,maxWidth:280}}>
                   <span/>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("UP")}>↑</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("UP")}>↑</button>
                   <span/>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("LEFT")}>←</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("DOWN")}>↓</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("RIGHT")}>→</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("BACK")}>○ رجوع</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("ENTER")}>× تأكيد</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("OPTIONS")}>OPTIONS</button>
-                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || !ps4AgentUid.trim()} onClick={()=>void tapPs4Key("PS")}>PS</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("LEFT")}>←</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("DOWN")}>↓</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("RIGHT")}>→</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("BACK")}>○ رجوع</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("ENTER")}>× تأكيد</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("OPTIONS")}>OPTIONS</button>
+                  <button type="button" className="secondary-btn" disabled={ps4Busy || !selectedPs4 || devices.find(d=>d.id===selectedPs4)?.ps4PairingState!=="paired"} onClick={()=>void tapPs4Key("PS")}>PS</button>
                 </div>
                 <small>أزرار الاتجاهات والتأكيد تعمل بعد اتصال جلسة التحكم المحلية بالـ PS4.</small>
               </div>
@@ -328,9 +409,9 @@ export default function Home() {
               <h3>آخر أوامر الريموت</h3>
               {ps4Commands.length === 0 ? <small>لا توجد أوامر مرسلة من هذا الحساب حتى الآن.</small> : <div className="command-history">{ps4Commands.map(command => <div key={command.id} className="alert-line"><span>{command.type}{command.key ? ` • ${command.key}` : ""}</span><b>{command.status === "QUEUED" ? "في الانتظار" : command.status === "RUNNING" ? "قيد التنفيذ" : command.status === "SUCCEEDED" ? "نجح" : command.status === "FAILED" ? "فشل" : command.status === "EXPIRED" ? "انتهت المهلة" : command.status}</b>{command.resultMessage && <small>{command.resultMessage}</small>}</div>)}</div>}
             </div>
-            <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
+            <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد هاتف المحل وإتمام اقتران PS4 محلياً قبل استخدام الأزرار.</div>
           </section>
-          <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
+          <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices.map(device => ({ ...device, rate: device.rate ?? 0 }))} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
           <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
           <div className="panel mini-panel"><div className="panel-heading"><div><h2>حالة النظام</h2><p>الأجهزة والجلسات والمعاملات مرتبطة بقاعدة بيانات المحل.</p></div><ShieldCheck size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted">تظهر حالة الأجهزة حسب آخر تحديث محفوظ.</div></div>
           <footer>MY CYBER <span>•</span> الإصدار 0.3 <span>•</span> جميع المبالغ بالجنيه المصري <span>•</span> المطور <b className="creator-name">KAMNDER</b> <span>•</span> <a className="creator-contact" href="https://wa.me/249915121132?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D9%85%D8%B9%20%D9%85%D9%86%D8%B4%D8%A6%20MY%20CYBER" target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> 249915121132</a></footer>

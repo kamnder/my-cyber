@@ -18,6 +18,12 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)) &&
         get(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)).data.deviceType == 'PS4';
     }
+    function isPairedPs4Device(shopId, deviceId, agentUid) {
+      return isPs4Device(shopId, deviceId) &&
+        get(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)).data.ps4PairingState == 'paired' &&
+        get(/databases/$(database)/documents/shops/$(shopId)/devices/$(deviceId)).data.ps4PairedByUid == agentUid &&
+        hasRemoteAgent(shopId, agentUid);
+    }
 
     match /shops/{shopId} {
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
@@ -69,9 +75,8 @@ service cloud.firestore {
           ]) &&
           request.resource.data.commandId == commandId &&
           request.resource.data.deviceId is string &&
-          isPs4Device(shopId, request.resource.data.deviceId) &&
           request.resource.data.agentUid is string &&
-          hasRemoteAgent(shopId, request.resource.data.agentUid) &&
+          isPairedPs4Device(shopId, request.resource.data.deviceId, request.resource.data.agentUid) &&
           request.resource.data.requestedBy == request.auth.uid &&
           request.resource.data.type in ['WAKE', 'REST_MODE', 'KEY_DOWN', 'KEY_UP', 'KEY_TAP'] &&
           request.resource.data.status == 'QUEUED' &&
@@ -106,7 +111,35 @@ service cloud.firestore {
       }
 
       match /devices/{deviceId} {
-        allow read, create, update, delete: if canAccessShop(shopId);
+        allow read: if canAccessShop(shopId);
+        // The on-site executor independently checks its Keystore credential vault.
+        allow create: if canAccessShop(shopId) && (
+          request.resource.data.deviceType != 'PS4' ||
+          (isOwner(shopId) &&
+            request.resource.data.keys().hasOnly([
+              'name', 'deviceType', 'ps4PairingState', 'ps4PairedByUid',
+              'ps4PairedAt', 'createdAt', 'updatedAt'
+            ]) &&
+            request.resource.data.deviceType == 'PS4' &&
+            request.resource.data.ps4PairingState == 'paired' &&
+            request.resource.data.ps4PairedByUid == request.auth.uid &&
+            hasRemoteAgent(shopId, request.auth.uid) &&
+            request.resource.data.name is string &&
+            request.resource.data.name.size() > 0 &&
+            request.resource.data.name.size() <= 80
+          )
+        );
+        allow update: if canAccessShop(shopId) && (
+          resource.data.deviceType != 'PS4' ||
+          (isOwner(shopId) &&
+            request.resource.data.deviceType == 'PS4' &&
+            request.resource.data.ps4PairingState == resource.data.ps4PairingState &&
+            request.resource.data.ps4PairedByUid == resource.data.ps4PairedByUid &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'status', 'hourlyRatePiasters', 'updatedAt'])
+          )
+        );
+        allow delete: if resource.data.deviceType == 'PS4' ? isOwner(shopId) : canAccessShop(shopId);
       }
       match /sessions/{sessionId} {
         allow read, create, update: if canAccessShop(shopId);
