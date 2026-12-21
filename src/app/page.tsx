@@ -54,7 +54,6 @@ export default function Home() {
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
   const [ps4AgentUid, setPs4AgentUid] = useState("");
-  const [ps4AgentLabel, setPs4AgentLabel] = useState("جهاز المحل");
   const [selectedPs4, setSelectedPs4] = useState("");
   const [ps4Busy, setPs4Busy] = useState(false);
   const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
