@@ -1,7 +1,7 @@
 name: Validate MY CYBER
 on:
   push:
-    branches: [main, feature/production-operations]
+    branches: [main, feature/production-operations, feature/local-tv-control]
   pull_request:
     branches: [main]
 jobs:
