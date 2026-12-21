@@ -1,0 +1,150 @@
+package com.kamnder.mycybertv
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+import java.net.ServerSocket
+import java.security.SecureRandom
+import android.util.Base64
+import java.util.concurrent.Executors
+
+class LocalTvCommandService : Service() {
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var server: ServerSocket? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForeground(NOTIFICATION_ID, notification())
+        ensurePin()
+        worker.execute { listen() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        try { server?.close() } catch (_: Exception) { }
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensurePin() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (prefs.getString(KEY_TOKEN, null) == null && prefs.getString(KEY_PIN, null) == null) {
+            val pin = (100000 + SecureRandom().nextInt(900000)).toString()
+            prefs.edit().putString(KEY_PIN, pin).apply()
+        }
+    }
+
+    private fun listen() {
+        try {
+            server = ServerSocket(PORT)
+            while (!Thread.currentThread().isInterrupted) {
+                val socket = server?.accept() ?: break
+                socket.use { client ->
+                    client.soTimeout = 5000
+                    val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.UTF_8))
+                    val writer = PrintWriter(client.getOutputStream(), true)
+                    val line = reader.readLine() ?: return@use
+                    if (line.length > MAX_MESSAGE) {
+                        writer.println(JSONObject().put("ok", false).put("error", "MESSAGE_TOO_LARGE"))
+                        return@use
+                    }
+                    val request = try { JSONObject(line) } catch (_: Exception) {
+                        writer.println(JSONObject().put("ok", false).put("error", "INVALID_JSON"))
+                        return@use
+                    }
+                    writer.println(handle(request))
+                }
+            }
+        } catch (_: Exception) {
+            // Service remains alive; a later process restart recreates the listener.
+        }
+    }
+
+    private fun handle(request: JSONObject): JSONObject {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val action = request.optString("action")
+        if (action == "PAIR") {
+            val expected = prefs.getString(KEY_PIN, null)
+            if (expected.isNullOrBlank() || request.optString("pin") != expected) {
+                return JSONObject().put("ok", false).put("error", "PAIRING_REJECTED")
+            }
+            val tokenBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            val token = Base64.encodeToString(tokenBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            prefs.edit().putString(KEY_TOKEN, token).remove(KEY_PIN).apply()
+            return JSONObject().put("ok", true).put("paired", true).put("token", token).put("port", PORT)
+        }
+
+        val saved = prefs.getString(KEY_TOKEN, null)
+        if (saved.isNullOrBlank() || request.optString("token") != saved) {
+            return JSONObject().put("ok", false).put("error", "UNAUTHORIZED")
+        }
+
+        return when (action) {
+            "SET_BLACK" -> {
+                showLockedScreen()
+                JSONObject().put("ok", true).put("state", "BLACK")
+            }
+            "SET_ACTIVE" -> {
+                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
+                JSONObject().put("ok", true).put("state", "ACTIVE")
+            }
+            "GET_STATE" -> JSONObject().put("ok", true).put("paired", true).put("state", "READY")
+            else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
+        }
+    }
+
+    private fun showLockedScreen() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_LOCKED, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        startActivity(intent)
+    }
+
+    private fun notification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "MY CYBER TV control", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        return if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("MY CYBER TV")
+                .setContentText("خدمة التحكم المحلي جاهزة")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setOngoing(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("MY CYBER TV")
+                .setContentText("خدمة التحكم المحلي جاهزة")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setOngoing(true)
+                .build()
+        }
+    }
+
+    companion object {
+        const val PORT = 38888
+        const val MAX_MESSAGE = 4096
+        const val PREFS = "mycyber_tv_local"
+        const val KEY_PIN = "pairing_pin"
+        const val KEY_TOKEN = "pairing_token"
+        const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
+        private const val CHANNEL_ID = "mycyber_tv_local"
+        private const val NOTIFICATION_ID = 3888
+    }
+}
