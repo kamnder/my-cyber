@@ -75,13 +75,23 @@ class LocalTvCommandService : Service() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val action = request.optString("action")
         if (action == "PAIR") {
+            val now = System.currentTimeMillis()
+            val lockedUntil = prefs.getLong(KEY_LOCKED_UNTIL, 0L)
+            if (now < lockedUntil) {
+                return JSONObject().put("ok", false).put("error", "PAIRING_TEMPORARILY_LOCKED")
+            }
             val expected = prefs.getString(KEY_PIN, null)
             if (expected.isNullOrBlank() || request.optString("pin") != expected) {
+                val attempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
+                val edit = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, attempts)
+                if (attempts >= 5) edit.putLong(KEY_LOCKED_UNTIL, now + 60_000L).putInt(KEY_FAILED_ATTEMPTS, 0)
+                edit.apply()
                 return JSONObject().put("ok", false).put("error", "PAIRING_REJECTED")
             }
             val tokenBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
             val token = Base64.encodeToString(tokenBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            prefs.edit().putString(KEY_TOKEN, token).remove(KEY_PIN).apply()
+            prefs.edit().putString(KEY_TOKEN, token).remove(KEY_PIN)
+                .remove(KEY_FAILED_ATTEMPTS).remove(KEY_LOCKED_UNTIL).apply()
             return JSONObject().put("ok", true).put("paired", true).put("token", token).put("port", PORT)
         }
 
@@ -143,6 +153,8 @@ class LocalTvCommandService : Service() {
         const val PREFS = "mycyber_tv_local"
         const val KEY_PIN = "pairing_pin"
         const val KEY_TOKEN = "pairing_token"
+        private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
+        private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
         private const val CHANNEL_ID = "mycyber_tv_local"
         private const val NOTIFICATION_ID = 3888
