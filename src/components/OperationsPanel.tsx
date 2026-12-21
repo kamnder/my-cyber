@@ -21,6 +21,13 @@ type Invoice = { number: string; deviceName: string; startedAt: number; endedAt:
 const moneyInput = (value: string) => Math.round(Number(value) * 100);
 const recentWindow = 90 * 24 * 60 * 60 * 1000;
 
+declare global { interface Window { MyCyberTV?: { setScreenState: (deviceName: string, active: boolean) => boolean } } }
+
+function sendLocalTvState(deviceName: string, active: boolean): boolean {
+  try { return window.MyCyberTV?.setScreenState(deviceName, active) === true; }
+  catch { return false; }
+}
+
 export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo, devices, preferredDeviceId, onDeviceSelected, onRefresh }: Props) {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [ledger, setLedger] = useState<LedgerView[]>([]);
@@ -139,7 +146,8 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         void batch.commit().catch(error => setMessage("تعذرت مزامنة الجلسة المحفوظة محلياً: " + (error instanceof Error ? error.message : "خطأ")));
         setSessions(current => [...current, { id: sessionRef.id, ...sessionData, createdAt: startedAt } as SessionRecord]);
         setSelectedDevice("");
-        setMessage("انقطع الإنترنت: حُفظت الجلسة على هذا الجهاز وستُزامن تلقائياً عند عودة الاتصال. لا تمسح بيانات المتصفح.");
+        const tvCommandQueued = sendLocalTvState(device.name, true);
+        setMessage("انقطع الإنترنت: حُفظت الجلسة على هذا الجهاز وستُزامن تلقائياً عند عودة الاتصال." + (tvCommandQueued ? " وتم إرسال أمر إظهار الشاشة محلياً." : " لم يتم ربط شاشة بهذا الاسم على الهاتف.") + " لا تمسح بيانات المتصفح.");
       } else {
         await runTransaction(db, async transaction => {
           const deviceSnap = await transaction.get(deviceRef);
@@ -147,7 +155,9 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
           transaction.set(sessionRef, sessionData);
           transaction.update(deviceRef, { status: "running" });
         });
-        setSelectedDevice(""); setMessage("تم حفظ الجلسة في قاعدة البيانات وبدأ المؤقّت.");
+        setSelectedDevice("");
+        const tvCommandQueued = sendLocalTvState(device.name, true);
+        setMessage("تم حفظ الجلسة في قاعدة البيانات وبدأ المؤقّت." + (tvCommandQueued ? " وتم إرسال أمر إظهار الشاشة محلياً." : " لم يتم ربط شاشة بهذا الاسم على الهاتف."));
         await Promise.all([refresh(true), onRefresh()]);
       }
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر بدء الجلسة. تحقق من صلاحيات Firestore."); }
@@ -216,13 +226,14 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         });
       }
       alarmed.current.delete(session.id);
+      const tvCommandQueued = sendLocalTvState(session.deviceName, false);
       const duration = formatDuration(Math.max(0, now - session.startedAt));
       setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
       if (navigator.onLine) {
-        setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.`);
+        setMessage(`انتهت الجلسة. قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : ""));
         await Promise.all([refresh(true), onRefresh()]);
       } else {
-        setMessage(`انتهت الجلسة. الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.`);
+        setMessage(`انتهت الجلسة. الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : ""));
         void onRefresh();
       }
       window.setTimeout(() => window.print(), 350);
