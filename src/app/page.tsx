@@ -9,15 +9,15 @@ import {
   Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, limit, onSnapshot, query as firestoreQuery, serverTimestamp, setDoc, Timestamp, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
-type DeviceType = "PS5" | "PS4" | "PC" | "Smart TV";
-type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
-type DbDevice = { id: string; name: string; deviceType: DeviceType; status?: "available" | "running" | "maintenance"; hourlyRatePiasters?: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
-type Ps4RemoteCommand = { id: string; type: string; key?: string; status: string; resultMessage?: string; issuedAt?: { toDate?: () => Date } };
+type DeviceType = "PC" | "Smart TV";
+type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
+type DbDevice = { id: string; name: string; deviceType: DeviceType; status?: "available" | "running" | "maintenance"; hourlyRatePiasters?: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string };
+
 
 const navItems = [
   { label: "لوحة التحكم", icon: LayoutDashboard, target: "dashboard", active: true },
@@ -55,10 +55,6 @@ export default function Home() {
   const [newRate, setNewRate] = useState("50");
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
-  const [selectedPs4, setSelectedPs4] = useState("");
-  const [ps4Busy, setPs4Busy] = useState(false);
-  const [ps4RateInput, setPs4RateInput] = useState("");
-  const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
 
   const loadWorkspace = useCallback(async () => {
     const uid = auth?.currentUser?.uid;
@@ -85,7 +81,7 @@ export default function Home() {
         const d = item.data() as DbDevice;
         return {
           id: item.id, name: d.name, type: d.deviceType, status: statusToArabic[d.status ?? "maintenance"],
-          rate: d.hourlyRatePiasters == null ? null : Number(d.hourlyRatePiasters) / 100, smartTvPlatform: d.smartTvPlatform, smartTvBrand: d.smartTvBrand, controlState: d.controlState, ps4PairingState: d.ps4PairingState, ps4PairedByUid: d.ps4PairedByUid
+          rate: d.hourlyRatePiasters == null ? null : Number(d.hourlyRatePiasters) / 100, smartTvPlatform: d.smartTvPlatform, smartTvBrand: d.smartTvBrand, controlState: d.controlState
         };
       }));
     } catch (error) {
@@ -118,28 +114,10 @@ export default function Home() {
     return unsubscribe;
   }, [auth, db, loadWorkspace]);
 
-  useEffect(() => {
-    if (!db || !shop?.id || !user?.uid) { setPs4Commands([]); return; }
-    const recentCommands = firestoreQuery(
-      collection(db, "shops", shop.id, "remoteCommands"),
-      where("requestedBy", "==", user.uid),
-      limit(10)
-    );
-    return onSnapshot(recentCommands, snapshot => {
-      setPs4Commands(snapshot.docs.map(item => {
-        const data = item.data() as Omit<Ps4RemoteCommand, "id">;
-        return { id: item.id, ...data };
-      }));
-    }, error => {
-      setNotice("تعذر تحديث حالة أوامر PS4: " + error.message);
-    });
-  }, [db, shop?.id, user?.uid]);
 
   const filtered = useMemo(() => devices.filter(d => d.name.toLowerCase().includes(query.toLowerCase())), [devices, query]);
   const activeCount = devices.filter(d => d.status === "يعمل الآن").length;
   const freeCount = devices.filter(d => d.status === "متاح").length;
-  const pairedPs4Count = devices.filter(d => d.type === "PS4" && d.ps4PairingState === "paired").length;
-  const waitingPs4Count = devices.filter(d => d.type === "PS4" && d.ps4PairingState !== "paired").length;
   const configuredRates = devices.map(device => device.rate).filter((rate): rate is number => rate !== null);
   const minimumRate = configuredRates.length ? Math.min(...configuredRates) : null;
 
@@ -252,92 +230,6 @@ export default function Home() {
     reader.readAsDataURL(file);
   }
 
-  async function authorizePs4Agent() {
-    if (!db || !shop || !user || shop.ownerId !== user.uid) {
-      setNotice("اعتماد هاتف المحل متاح لصاحب المحل فقط.");
-      return;
-    }
-    const agentUid = user.uid;
-    if (agentUid !== user.uid) {
-      setNotice("سجّل تطبيق Android بحساب صاحب المحل نفسه لإتمام الاقتران.");
-      return;
-    }
-    setPs4Busy(true);
-    try {
-      await setDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid), {
-        agentUid, label: "MY CYBER Android Bridge", enabled: true
-      }, { merge: true });
-      setNotice("تم اعتماد هاتف المحل. أكمل الاقتران المحلي من تطبيق Android.");
-    } catch (error) {
-      setNotice("تعذر اعتماد هاتف المحل: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
-    } finally { setPs4Busy(false); }
-  }
-
-  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) {
-    if (!db || !shop || !user || !selectedPs4) return;
-    const device = devices.find(item => item.id === selectedPs4 && item.type === "PS4");
-    const agentUid = user.uid;
-    if (!device || device.ps4PairingState !== "paired" || device.ps4PairedByUid !== agentUid) {
-      setNotice("هذا الجهاز غير مقترن أو غير مرتبط بهاتف المحل المعتمد.");
-      return;
-    }
-    if (shop.ownerId !== user.uid || agentUid !== user.uid) {
-      setNotice("أوامر PS4 متاحة لصاحب المحل بعد اعتماد هاتف Android.");
-      return;
-    }
-    if (type.startsWith("KEY_") && !["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "OPTIONS", "PS"].includes(key ?? "")) {
-      setNotice("زر التحكم غير صالح.");
-      return;
-    }
-    setPs4Busy(true);
-    try {
-      const agent = await getDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid));
-      if (!agent.exists() || agent.data().enabled !== true) throw new Error("هاتف المحل غير معتمد أو تم تعطيله.");
-      const issuedAt = Timestamp.now();
-      const commandRef = doc(collection(db, "shops", shop.id, "remoteCommands"));
-      await setDoc(commandRef, {
-        commandId: commandRef.id,
-        deviceId: selectedPs4,
-        agentUid,
-        requestedBy: user.uid,
-        type,
-        ...(key ? { key } : {}),
-        status: "QUEUED",
-        issuedAt,
-        expiresAt: Timestamp.fromMillis(issuedAt.toMillis() + 60_000)
-      });
-      setNotice("تم إرسال الأمر إلى هاتف المحل. انتظر نتيجة التنفيذ.");
-    } catch (error) {
-      setNotice("تعذر إرسال أمر PS4: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
-    } finally { setPs4Busy(false); }
-  }
-
-  async function savePs4Rate() {
-    if (!db || !shop || !user || shop.ownerId !== user.uid || !selectedPs4) return;
-    const device = devices.find(item => item.id === selectedPs4 && item.type === "PS4");
-    const rate = Number(ps4RateInput);
-    if (!device || device.ps4PairingState !== "paired" || !ps4RateInput.trim() || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) {
-      setNotice("أدخل سعراً صحيحاً للساعة بعد إتمام اقتران PS4.");
-      return;
-    }
-    setPs4Busy(true);
-    try {
-      await setDoc(doc(db, "shops", shop.id, "devices", selectedPs4), {
-        hourlyRatePiasters: Math.round(rate * 100),
-        ...(device.status === "صيانة" && device.rate === null ? { status: "available" } : {}),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-      setNotice("تم حفظ سعر ساعة PS4. أصبح الجهاز متاحاً لفتح الجلسات.");
-      await loadWorkspace();
-    } catch (error) {
-      setNotice("تعذر حفظ سعر PS4: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
-    } finally { setPs4Busy(false); }
-  }
-
-  async function tapPs4Key(key: string) {
-    await sendPs4Command("KEY_TAP", key);
-  }
-
   async function signOut() {
     if (!auth) return;
     try { await firebaseSignOut(auth); }
@@ -396,7 +288,7 @@ export default function Home() {
           <footer>MY CYBER <span>•</span> الإصدار 0.3 <span>•</span> جميع المبالغ بالجنيه المصري <span>•</span> المطور <b className="creator-name">KAMNDER</b> <span>•</span> <a className="creator-contact" href="https://wa.me/249915121132?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D9%85%D8%B9%20%D9%85%D9%86%D8%B4%D8%A6%20MY%20CYBER" target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> 249915121132</a></footer>
         </div>
       </section>
-      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>Smart TV</option><option>PC</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><label>عنوان IP الظاهر على الشاشة<input required value={tvIp} onChange={e => setTvIp(e.target.value)} placeholder="مثال: 192.168.43.120"/></label><label>رمز الاقتران (6 أرقام)<input required inputMode="numeric" maxLength={6} value={tvPin} onChange={e => setTvPin(e.target.value.replace(/\\D/g, "").slice(0,6))} placeholder="أدخل الرمز الظاهر في MY CYBER TV"/></label><div className="notice">سيسجّل الجهاز ويُقترن من نفس النموذج. يجب أن يكون الهاتف والشاشة على شبكة Wi‑Fi نفسها، ولا يلزم إنترنت لإرسال أوامر الشاشة.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={17}/> {busy ? "جارٍ الحفظ والاقتران..." : "حفظ الجهاز واقترانه"}</button></div></form></div>}
+      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>Smart TV</option><option>PC</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><label>عنوان IP الظاهر على الشاشة<input required value={tvIp} onChange={e => setTvIp(e.target.value)} placeholder="مثال: 192.168.43.120"/></label><label>رمز الاقتران (6 أرقام)<input required inputMode="numeric" maxLength={6} value={tvPin} onChange={e => setTvPin(e.target.value.replace(/\\D/g, "").slice(0,6))} placeholder="أدخل الرمز الظاهر في MY CYBER TV"/></label><div className="notice">تطبيق الشاشة المطلوب: MY CYBER TV. ثبّت التطبيق على التلفزيون وافتحه، ثم وصّل الهاتف والتلفزيون بنفس شبكة Wi‑Fi أو نقطة اتصال الهاتف. أدخل عنوان IP ورمز الاقتران الظاهرين داخل تطبيق MY CYBER TV هنا. بعد نجاح الاقتران سيُحفظ الجهاز وتظهر أزرار التحكم داخل بطاقة الشاشة. لا يلزم إنترنت للتحكم المحلي بعد الاقتران.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={17}/> {busy ? "جارٍ الحفظ والاقتران..." : "حفظ الجهاز واقترانه"}</button></div></form></div>}
     </main>
   );
 }
