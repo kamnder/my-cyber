@@ -1,26 +1,17 @@
 package com.kamnder.mycyber
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
-import java.util.concurrent.Executors
+import org.json.JSONObject
 
-/** MY CYBER phone host: dashboard plus local Wi-Fi Smart TV pairing and controls. */
+/** MY CYBER phone host: all screen registration and controls live in the web system UI. */
 class MainActivity : Activity() {
-    private val io = Executors.newSingleThreadExecutor()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val configuredUrl = BuildConfig.MY_CYBER_URL.trim()
@@ -29,7 +20,6 @@ class MainActivity : Activity() {
             showMessage("MY CYBER\n\nعنوان لوحة HTTPS غير مضبوط في إعداد البناء.")
             return
         }
-
         val webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
@@ -42,163 +32,45 @@ class MainActivity : Activity() {
                 return target.scheme != "https" || target.host != uri.host
             }
         }
-
-        val root = FrameLayout(this)
-        root.addView(webView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 8)
-            setBackgroundColor(0xdd15191f.toInt())
-        }
-        controls.addView(Button(this).apply {
-            text = "ربط شاشة"
-            setOnClickListener { showPairDialog() }
-        })
-        controls.addView(Button(this).apply {
-            text = "التحكم بالشاشات"
-            setOnClickListener { showTvList() }
-        })
-        val margin = (12 * resources.displayMetrics.density).toInt()
-        root.addView(controls, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END
-        ).apply { setMargins(margin, margin, margin, margin) })
-        setContentView(root)
+        setContentView(webView)
         webView.loadUrl(configuredUrl)
     }
 
     private inner class LocalTvJavascriptBridge {
         @JavascriptInterface
-        fun setScreenState(deviceName: String, active: Boolean): Boolean {
+        fun pairScreen(host: String, pin: String, deviceName: String): String = try {
+            val tv = TvLocalClient.pair(host.trim(), pin.trim(), deviceName.trim())
+            TvLocalClient.save(this@MainActivity, tv)
+            JSONObject().put("ok", true).put("deviceName", tv.deviceName).toString()
+        } catch (error: Exception) {
+            JSONObject().put("ok", false).put("error", error.message ?: "PAIRING_FAILED").toString()
+        }
+
+        @JavascriptInterface
+        fun controlScreen(deviceName: String, action: String): String = try {
+            require(action == "SET_ACTIVE" || action == "SET_BLACK" || action == "GET_STATE")
+            val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName)
+                ?: throw IllegalStateException("الشاشة غير مقترنة بهذا الهاتف.")
+            val state = TvLocalClient.command(tv, action)
+            JSONObject().put("ok", true).put("state", state).toString()
+        } catch (error: Exception) {
+            JSONObject().put("ok", false).put("error", error.message ?: "COMMAND_FAILED").toString()
+        }
+
+        @JavascriptInterface
+        fun setScreenState(deviceName: String, active: Boolean): Boolean = try {
             val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName) ?: return false
-            io.execute {
-                runCatching {
-                    TvLocalClient.command(tv, if (active) "SET_ACTIVE" else "SET_BLACK")
-                }.onFailure { error ->
-                    android.util.Log.e("MY_CYBER_TV", "Local screen command failed", error)
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "تعذر إرسال أمر الشاشة: ${error.message ?: "تحقق من Wi-Fi"}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            return true
-        }
-    }
-
-    private fun showPairDialog() {
-        val host = EditText(this).apply {
-            hint = "عنوان IP الظاهر على شاشة التلفزيون"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-        }
-        val pin = EditText(this).apply {
-            hint = "رمز الاقتران من الشاشة (6 أرقام)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        }
-        val deviceName = EditText(this).apply {
-            hint = "اسم جهاز الشاشة في لوحة MY CYBER"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-        }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 12, 40, 0)
-            addView(host)
-            addView(pin)
-            addView(deviceName)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("ربط شاشة MY CYBER TV")
-            .setMessage("تأكد أن الهاتف والشاشة متصلان بنقطة اتصال الهاتف نفسها. اكتب اسم الجهاز كما يظهر تماماً في لوحة MY CYBER.")
-            .setView(layout)
-            .setNegativeButton("إلغاء", null)
-            .setPositiveButton("اقتران", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val address = host.text.toString().trim()
-                val code = pin.text.toString().trim()
-                val name = deviceName.text.toString().trim()
-                if (address.isBlank() || name.isBlank() || !code.matches(Regex("^[0-9]{6}$"))) {
-                    Toast.makeText(this, "أدخل IP واسم الجهاز ورمز الاقتران المكوّن من 6 أرقام.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                io.execute {
-                    try {
-                        val tv = TvLocalClient.pair(address, code, name)
-                        TvLocalClient.save(this, tv)
-                        runOnUiThread {
-                            dialog.dismiss()
-                            Toast.makeText(this, "تم الاقتران محلياً مع الشاشة $name.", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (error: Exception) {
-                        runOnUiThread {
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                            Toast.makeText(this, "فشل الاقتران: ${error.message ?: "تحقق من الشبكة والرمز"}.", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            }
-        }
-        dialog.show()
-    }
-
-    private fun showTvList() {
-        val tvs = TvLocalClient.load(this)
-        if (tvs.isEmpty()) {
-            Toast.makeText(this, "لا توجد شاشات مقترنة بعد.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("الشاشات المقترنة")
-            .setItems(tvs.map { "${it.deviceName} • ${it.host}" }.toTypedArray()) { _, index ->
-                showTvActions(tvs[index])
-            }
-            .setNegativeButton("إغلاق", null)
-            .show()
-    }
-
-    private fun showTvActions(tv: LocalTv) {
-        val actions = arrayOf("إظهار الشاشة", "تحويل إلى شاشة سوداء", "فحص الاتصال")
-        AlertDialog.Builder(this)
-            .setTitle(tv.deviceName)
-            .setItems(actions) { _, index ->
-                val command = when (index) {
-                    0 -> "SET_ACTIVE"
-                    1 -> "SET_BLACK"
-                    else -> "GET_STATE"
-                }
-                io.execute {
-                    try {
-                        val state = TvLocalClient.command(tv, command)
-                        runOnUiThread {
-                            Toast.makeText(this, "وصل تأكيد من الشاشة: $state", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (error: Exception) {
-                        runOnUiThread {
-                            Toast.makeText(this, "تعذر الاتصال بالشاشة: ${error.message ?: "تحقق من Wi-Fi"}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            }
-            .setNegativeButton("إغلاق", null)
-            .show()
-    }
-
-    override fun onDestroy() {
-        io.shutdownNow()
-        super.onDestroy()
+            TvLocalClient.command(tv, if (active) "SET_ACTIVE" else "SET_BLACK")
+            true
+        } catch (_: Exception) { false }
     }
 
     private fun showMessage(message: String) {
-        val view = TextView(this).apply {
+        setContentView(TextView(this).apply {
             text = message
             textSize = 18f
-            gravity = Gravity.CENTER
+            gravity = android.view.Gravity.CENTER
             setPadding(32, 32, 32, 32)
-        }
-        setContentView(view)
+        })
     }
 }
