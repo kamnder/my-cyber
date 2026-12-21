@@ -157,7 +157,7 @@ class Ps4LocalRuntime(
         require(consoleIdentity.isNotBlank()) { "console_identity_required" }
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(consoleIdentity.toByteArray(Charsets.UTF_8))
-        return "ps4_" + digest.take(16).joinToString("") { "%02x".format(it) }
+        return "ps4_" + digest.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     fun hasAuthenticatedMember(): Boolean = auth.currentUser != null
