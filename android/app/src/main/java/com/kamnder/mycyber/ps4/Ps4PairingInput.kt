@@ -7,7 +7,7 @@ package com.kamnder.mycyber.ps4
  * eight bytes required by Chiaki. PIN remains a String until native invocation so
  * leading zeroes are preserved during validation and never written to logs/storage.
  */
-data class Ps4PairingInput private constructor(
+class Ps4PairingInput private constructor(
     val accountIdBytes: ByteArray,
     val pin: String
 ) {

@@ -109,7 +109,8 @@ Java_com_kamnder_mycyber_ps4_NativePs4Engine_nativeDiscover(JNIEnv *env, jobject
 
     ChiakiDiscoveryPacket packet{};
     packet.cmd = CHIAKI_DISCOVERY_CMD_SRCH;
-    packet.protocol_version = CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS4;
+    char protocolVersion[] = CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS4;
+    packet.protocol_version = protocolVersion;
     sockaddr_in broadcast{};
     broadcast.sin_family = AF_INET;
     broadcast.sin_port = htons(CHIAKI_DISCOVERY_PORT_PS4);
