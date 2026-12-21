@@ -131,65 +131,65 @@ class MainActivity : Activity() {
     }
 
     private fun showPs4PairingSetup(runtime: Ps4LocalRuntime) {
-        runtime.listPs4Devices { devices, error ->
+        Toast.makeText(this, "جارٍ البحث عن أجهزة PS4 على شبكة المحل...", Toast.LENGTH_SHORT).show()
+        runtime.discoverConsoles { result ->
             runOnUiThread {
-                if (error != null) {
-                    Toast.makeText(this, "تعذر تحميل أجهزة PS4 من المحل.", Toast.LENGTH_LONG).show()
+                val consoles = result.value.orEmpty()
+                if (result.state != com.kamnder.mycyber.ps4.Ps4OperationState.SUCCEEDED || consoles.isEmpty()) {
+                    Toast.makeText(this, "لم يتم العثور على PS4. تأكد أن الهاتف والجهاز على شبكة Wi-Fi نفسها.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                if (devices.isEmpty()) {
-                    Toast.makeText(this, "أضف جهازاً من نوع PS4 في لوحة MY CYBER أولاً.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                AlertDialog.Builder(this).setTitle("اختر جهاز PS4 في المحل")
-                    .setItems(devices.map { it.second }.toTypedArray()) { _, index -> showPs4PairCredentials(runtime, devices[index]) }
-                    .setNegativeButton("إلغاء", null).show()
+                AlertDialog.Builder(this)
+                    .setTitle("اختر جهاز PS4 المكتشف")
+                    .setItems(consoles.map { it.name + " • " + it.host }.toTypedArray()) { _, index ->
+                        showPs4PairCredentials(runtime, consoles[index])
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
             }
         }
     }
 
-    private fun showPs4PairCredentials(runtime: Ps4LocalRuntime, device: Pair<String, String>) {
+    private fun showPs4PairCredentials(runtime: Ps4LocalRuntime, console: com.kamnder.mycyber.ps4.Ps4Console) {
         val accountId = EditText(this).apply {
-            hint = "PSN Account ID بصيغة 16 خانة Hex"
+            hint = "Account ID بصيغة 16 خانة Hex"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        val pin = EditText(this).apply { hint = "رمز الاقتران الظاهر على PS4"; inputType = InputType.TYPE_CLASS_NUMBER }
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 12, 48, 0); addView(accountId); addView(pin) }
-        val dialog = AlertDialog.Builder(this).setTitle("اقتران " + device.second)
-            .setMessage("افتح إعدادات Remote Play على PS4 واختر إضافة جهاز. أدخل معرّف حساب PSN بصيغة Hex ورمز الاقتران الظاهر على الشاشة. تحفظ بيانات الاقتران محلياً داخل Android Keystore.")
-            .setView(layout).setNegativeButton("إلغاء", null).setPositiveButton("اكتشاف الجهاز", null).create()
+        val pin = EditText(this).apply {
+            hint = "رمز الاقتران المكوّن من 8 أرقام"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 12, 48, 0)
+            addView(accountId)
+            addView(pin)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("اقتران " + console.name)
+            .setMessage("أدخل Account ID المطلوب لعملية التسجيل، ثم رمز Add Device ذي 8 أرقام الظاهر على PS4. لا يُحفظ الرمز أو بيانات التسجيل في Firebase؛ تحفظ بيانات الاعتماد محلياً بصورة مشفرة.")
+            .setView(layout)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("اقتران وإضافة الجهاز", null)
+            .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val account = accountId.text.toString().trim()
                 val code = pin.text.toString().trim()
                 if (!account.matches(Regex("^[0-9a-fA-F]{16}$")) || !code.matches(Regex("^[0-9]{8}$"))) {
-                    Toast.makeText(this, "تحقق من معرّف PSN ورمز الاقتران المكوّن من 8 أرقام.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "تحقق من Account ID ورمز الاقتران ذي 8 أرقام.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                runtime.discoverConsoles { result ->
+                runtime.pairConsole(console, code, account) { paired ->
                     runOnUiThread {
-                        val consoles = result.value.orEmpty()
-                        if (result.state != com.kamnder.mycyber.ps4.Ps4OperationState.SUCCEEDED || consoles.isEmpty()) {
+                        if (paired.state == com.kamnder.mycyber.ps4.Ps4OperationState.SUCCEEDED) {
+                            dialog.dismiss()
+                            Toast.makeText(this, "تم الاقتران وتسجيل جهاز PS4 في المحل.", Toast.LENGTH_LONG).show()
+                        } else {
                             dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                            Toast.makeText(this, "لم يتم العثور على PS4 على شبكة المحل.", Toast.LENGTH_LONG).show()
-                            return@runOnUiThread
+                            Toast.makeText(this, "لم يكتمل الاقتران: " + (paired.message ?: "تحقق من الرمز والاتصال."), Toast.LENGTH_LONG).show()
                         }
-                        dialog.dismiss()
-                        AlertDialog.Builder(this).setTitle("اختر جهاز PS4 المكتشف")
-                            .setItems(consoles.map { it.name + " • " + it.host }.toTypedArray()) { _, index ->
-                                val console = consoles[index]
-                                Toast.makeText(this, "جارٍ اقتران " + device.second + "...", Toast.LENGTH_SHORT).show()
-                                runtime.pairConsole(device.first, console, code, account) { paired ->
-                                    runOnUiThread {
-                                        if (paired.state == com.kamnder.mycyber.ps4.Ps4OperationState.SUCCEEDED) {
-                                            Toast.makeText(this, "تم حفظ اقتران " + device.second + " محلياً.", Toast.LENGTH_LONG).show()
-                                        } else {
-                                            Toast.makeText(this, "فشل الاقتران: " + (paired.message ?: "تحقق من الرمز والاتصال."), Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                }
-                            }.setNegativeButton("إلغاء", null).show()
                     }
                 }
             }

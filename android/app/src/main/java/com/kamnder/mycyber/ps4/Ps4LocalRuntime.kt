@@ -53,37 +53,66 @@ class Ps4LocalRuntime(
             .addOnFailureListener(onComplete)
     }
 
-    fun listPs4Devices(onComplete: (List<Pair<String, String>>, Exception?) -> Unit) {
-        firestore.collection("shops").document(shopId).collection("devices")
-            .whereEqualTo("deviceType", "PS4")
-            .get()
-            .addOnSuccessListener { snapshot ->
-                onComplete(snapshot.documents.map { it.id to (it.getString("name") ?: "PS4") }, null)
-            }
-            .addOnFailureListener { error -> onComplete(emptyList(), error) }
-    }
-
     fun discoverConsoles(callback: (Ps4OperationResult<List<Ps4Console>>) -> Unit) {
         bridge.discover(callback)
     }
 
-    /** Pair a discovered console under the Firestore device ID used by remote commands. */
+    /**
+     * Register a console only after native registration succeeded and the local
+     * Keystore vault contains its credentials. The cloud document contains metadata only.
+     */
     fun pairConsole(
-        deviceId: String,
         discovered: Ps4Console,
         pin: String,
         accountIdHex: String,
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     ) {
-        require(deviceId.isNotBlank()) { "ps4_device_id_required" }
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || shopId.isBlank()) {
+            callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "shop_member_sign_in_required"))
+            return
+        }
+        val deviceId = stableDeviceId(discovered.id)
         val localIdentity = discovered.copy(id = deviceId)
-        bridge.pair(localIdentity, pin, accountIdHex) { result ->
-            if (result.state == Ps4OperationState.SUCCEEDED) {
-                callback(result.copy(value = Ps4PairedConsole(deviceId, result.value?.displayName ?: discovered.name)))
-            } else {
-                callback(result)
+        bridge.pair(localIdentity, pin, accountIdHex) { paired ->
+            if (paired.state != Ps4OperationState.SUCCEEDED) {
+                callback(paired)
+                return@pair
+            }
+            val deviceRef = firestore.collection("shops").document(shopId)
+                .collection("devices").document(deviceId)
+            val now = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            firestore.runTransaction { transaction ->
+                val existing = transaction.get(deviceRef)
+                if (existing.exists() && existing.getString("deviceType") != "PS4") {
+                    throw IllegalStateException("device_identity_conflict")
+                }
+                val fields = mutableMapOf<String, Any>(
+                    "name" to (paired.value?.displayName ?: discovered.name.ifBlank { "PlayStation 4" }),
+                    "deviceType" to "PS4",
+                    "status" to "available",
+                    "hourlyRatePiasters" to 5000,
+                    "ps4PairingState" to "paired",
+                    "ps4PairedByUid" to uid,
+                    "ps4PairedAt" to now,
+                    "updatedAt" to now
+                )
+                if (!existing.exists()) fields["createdAt"] = now
+                transaction.set(deviceRef, fields, com.google.firebase.firestore.SetOptions.merge())
+                true
+            }.addOnSuccessListener {
+                callback(paired.copy(value = Ps4PairedConsole(deviceId, paired.value?.displayName ?: discovered.name)))
+            }.addOnFailureListener {
+                callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "ps4_device_registration_failed"))
             }
         }
+    }
+
+    private fun stableDeviceId(consoleIdentity: String): String {
+        require(consoleIdentity.isNotBlank()) { "console_identity_required" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(consoleIdentity.toByteArray(Charsets.UTF_8))
+        return "ps4_" + digest.take(16).joinToString("") { "%02x".format(it) }
     }
 
     fun hasAuthenticatedMember(): Boolean = auth.currentUser != null
