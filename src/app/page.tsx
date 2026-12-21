@@ -302,7 +302,7 @@ export default function Home() {
     if (!db || !shop || !user || shop.ownerId !== user.uid || !selectedPs4) return;
     const device = devices.find(item => item.id === selectedPs4 && item.type === "PS4");
     const rate = Number(ps4RateInput);
-    if (!device || device.ps4PairingState !== "paired" || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) {
+    if (!device || device.ps4PairingState !== "paired" || !ps4RateInput.trim() || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) {
       setNotice("أدخل سعراً صحيحاً للساعة بعد إتمام اقتران PS4.");
       return;
     }
