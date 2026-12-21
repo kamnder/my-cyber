@@ -39,6 +39,11 @@ jobs:
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "ndk;26.1.10909125" "cmake;3.22.1"
+      - name: Install host protobuf compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y protobuf-compiler
+          protoc --version
       - name: Build MY CYBER phone debug APK
         working-directory: android
         run: gradle --no-daemon :app:assembleDebug -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app
