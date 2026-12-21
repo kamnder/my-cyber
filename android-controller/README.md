@@ -1,36 +1,35 @@
-# MY CYBER Controller Hub
+# MY CYBER Phone Controller
 
-A separate Android companion app for the MY CYBER shop tablet.
+This Android application is being repurposed as the MY CYBER local control hub on the shop owner's phone. It is no longer designed as a tablet-only controller.
 
-## Firebase configuration
+## Target topology
 
-The Firebase Android app is registered with:
+- The owner manually enables the Android phone's Wi-Fi hotspot.
+- Android 9 Smart TVs join that hotspot.
+- The phone app hosts local device discovery and an authenticated command service.
+- TV control, countdown enforcement, and black-screen state must continue without internet.
+- Firebase sign-in/enrollment and cloud synchronization are optional setup/sync features, not runtime dependencies for local control.
 
-- Firebase project: `my-cyber-614bf`
-- Android package: `com.kamnder.mycybercontroller`
+## Existing implementation status
 
-Copy the downloaded `google-services.json` into:
+The current code supports Firebase email/password sign-in and enrolls a controller presence record when the account belongs to exactly one shop. It currently updates presence when the activity opens/resumes.
+
+The local hotspot server, foreground service, TV discovery, secure TV pairing, offline session store, and command acknowledgements are not implemented yet. Do not describe the phone app as a working local TV hub until those pieces are built and tested.
+
+## Security configuration
+
+The Firebase Android app configuration is local-only:
 
 ```
 android-controller/app/google-services.json
 ```
 
-The file is intentionally ignored by Git and must remain local to the build environment. Never add Firebase Admin SDK service-account credentials to this Android app.
+Never commit this file or Firebase Admin SDK credentials. The TV APK must not contain Firebase credentials and must not require Firebase to receive local commands.
 
-## Current status
+## Build
 
-The Android app now supports Firebase email/password sign-in and enrollment of this tablet when the signed-in account belongs to exactly one shop. It writes a controller presence record under `shops/{shopId}/controllers/{uid}`. If the account belongs to multiple shops, enrollment stops safely rather than choosing one silently. The current activity updates its heartbeat when opened/resumed; a persistent foreground service is not implemented yet.
+The existing GitHub Actions workflow is a debug build workflow for this phone controller. A separate Android TV APK workflow must be added for `android-tv` after its app module and local protocol are implemented.
 
-The app does not yet send commands to Smart TVs or PS4/PS5. TV inventory metadata is separate from pairing. No TV power adapter, command queue, background heartbeat service, or verified standby confirmation is implemented yet. Rest Mode/standby control must be implemented only after a supported control path is verified on the actual device. Never report a command as successful without confirmation from the device.
+## Engineering contract
 
-
-## Build a debug APK from GitHub (phone-friendly)
-
-1. Open the repository on GitHub and go to **Settings → Secrets and variables → Actions**.
-2. Choose **New repository secret**.
-3. Set the name to `FIREBASE_ANDROID_JSON`.
-4. Paste the full contents of your downloaded `google-services.json` into the secret value. Do not paste it into an issue, chat, or source file.
-5. Open **Actions → Build MY CYBER Controller APK → Run workflow** and run it on `feature/production-operations`.
-6. When the workflow succeeds, open that run and download the artifact named `my-cyber-controller-debug`. It contains `app-debug.apk`.
-
-This workflow is manual and builds a **debug/test APK only**. It does not publish a production app and does not implement console power control. The Firebase client configuration is injected only during the build and is not committed to the repository.
+See [Local TV Control Architecture](../docs/local-tv-control-architecture.md) for the approved topology, local protocol, offline behavior, security requirements, and acceptance tests.
