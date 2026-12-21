@@ -188,23 +188,19 @@ export default function Home() {
     }
     setBusy(true); setNotice("");
     try {
-      const deviceRef = await addDoc(collection(db, "shops", shop.id, "devices"), {
-        name: newName.trim(), deviceType: newType, status: "available",
-        hourlyRatePiasters: Math.round(rate * 100),
-        ...(newType === "Smart TV" ? { smartTvBrand: tvBrand, smartTvPlatform: tvPlatform, controlState: "pairing_pending", endAction: "black_screen" } : {}),
-        createdAt: serverTimestamp()
-      });
       let pairNotice = "";
       if (newType === "Smart TV") {
-        if (!window.MyCyberTV?.pairScreen) {
-          pairNotice = " تم تسجيل الشاشة، لكن أكمل الاقتران من تطبيق MY CYBER المثبّت على الهاتف.";
-        } else {
-          const result = JSON.parse(window.MyCyberTV.pairScreen(tvIp.trim(), tvPin.trim(), newName.trim())) as {ok?:boolean; error?:string};
-          if (!result.ok) throw new Error(result.error || "فشل اقتران الشاشة");
-          await setDoc(doc(db, "shops", shop.id, "devices", deviceRef.id), { controlState: "connected", localPairing: true, updatedAt: serverTimestamp() }, {merge:true});
-          pairNotice = " وتم تأكيد اقتران الشاشة.";
-        }
+        if (!window.MyCyberTV?.pairScreen) throw new Error("افتح MY CYBER من تطبيق الهاتف لإتمام الاقتران من نفس واجهة تسجيل الجهاز.");
+        const result = JSON.parse(window.MyCyberTV.pairScreen(tvIp.trim(), tvPin.trim(), newName.trim())) as {ok?:boolean; error?:string};
+        if (!result.ok) throw new Error(result.error || "فشل اقتران الشاشة");
+        pairNotice = " وتم تأكيد اقتران الشاشة.";
       }
+      await addDoc(collection(db, "shops", shop.id, "devices"), {
+        name: newName.trim(), deviceType: newType, status: "available",
+        hourlyRatePiasters: Math.round(rate * 100),
+        ...(newType === "Smart TV" ? { smartTvBrand: tvBrand, smartTvPlatform: tvPlatform, controlState: "connected", localPairing: true, endAction: "black_screen" } : {}),
+        createdAt: serverTimestamp()
+      });
       setNewName(""); setNewRate("50"); setTvBrand("غير محدد"); setTvPlatform("Android TV"); setTvIp(""); setTvPin(""); setShowAdd(false);
       setNotice("تم تسجيل الجهاز بنجاح." + pairNotice); await loadWorkspace();
     } catch (error) {
@@ -401,7 +397,7 @@ export default function Home() {
           <footer>MY CYBER <span>•</span> الإصدار 0.3 <span>•</span> جميع المبالغ بالجنيه المصري <span>•</span> المطور <b className="creator-name">KAMNDER</b> <span>•</span> <a className="creator-contact" href="https://wa.me/249915121132?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D9%85%D8%B9%20%D9%85%D9%86%D8%B4%D8%A6%20MY%20CYBER" target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> 249915121132</a></footer>
         </div>
       </section>
-      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>Smart TV</option><option>PC</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><label>عنوان IP الظاهر على الشاشة<input required value={tvIp} onChange={e => setTvIp(e.target.value)} placeholder="مثال: 192.168.43.120"/></label><label>رمز الاقتران (6 أرقام)<input required inputMode="numeric" maxLength={6} value={tvPin} onChange={e => setTvPin(e.target.value.replace(/\\D/g, "").slice(0,6))} placeholder="أدخل الرمز الظاهر في MY CYBER TV"/></label><div className="notice">سيسجّل الجهاز ويُقترن من نفس النموذج. يجب أن يكون الهاتف والشاشة على شبكة Wi‑Fi نفسها، ولا يلزم إنترنت لإرسال أوامر الشاشة.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy || newType === "PS4"}><Plus size={17}/> {busy ? "جارٍ الحفظ..." : newType === "PS4" ? "أكمل الاقتران من تطبيق Android" : "حفظ الجهاز"}</button></div></form></div>}
+      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>Smart TV</option><option>PC</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><label>عنوان IP الظاهر على الشاشة<input required value={tvIp} onChange={e => setTvIp(e.target.value)} placeholder="مثال: 192.168.43.120"/></label><label>رمز الاقتران (6 أرقام)<input required inputMode="numeric" maxLength={6} value={tvPin} onChange={e => setTvPin(e.target.value.replace(/\\D/g, "").slice(0,6))} placeholder="أدخل الرمز الظاهر في MY CYBER TV"/></label><div className="notice">سيسجّل الجهاز ويُقترن من نفس النموذج. يجب أن يكون الهاتف والشاشة على شبكة Wi‑Fi نفسها، ولا يلزم إنترنت لإرسال أوامر الشاشة.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={17}/> {busy ? "جارٍ الحفظ والاقتران..." : "حفظ الجهاز واقترانه"}</button></div></form></div>}
     </main>
   );
 }
