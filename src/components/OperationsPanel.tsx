@@ -21,7 +21,7 @@ type Invoice = { number: string; deviceName: string; startedAt: number; endedAt:
 const moneyInput = (value: string) => Math.round(Number(value) * 100);
 const recentWindow = 90 * 24 * 60 * 60 * 1000;
 
-declare global { interface Window { MyCyberTV?: { setScreenState: (deviceName: string, active: boolean) => boolean } } }
+declare global { interface Window { MyCyberTV?: { setScreenState: (deviceName: string, active: boolean) => boolean; pairScreen: (host: string, pin: string, deviceName: string) => string; controlScreen: (deviceName: string, action: string) => string } } }
 
 function sendLocalTvState(deviceName: string, active: boolean): boolean {
   try { return window.MyCyberTV?.setScreenState(deviceName, active) === true; }
