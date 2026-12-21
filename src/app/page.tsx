@@ -5,11 +5,11 @@ import type { FormEvent } from "react";
 import {
   Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown,
   Clock3, Gamepad2, LayoutDashboard, LogOut, Menu, Monitor, MoreHorizontal,
-  Plus, Search, ShieldCheck, SlidersHorizontal, MessageCircle,
+  Plus, Search, ShieldCheck, SlidersHorizontal, MessageCircle, Trash2,
   Wallet, X
 } from "lucide-react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from "firebase/auth";
-import { addDoc, collection, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, query as firestoreQuery, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
@@ -186,6 +186,30 @@ export default function Home() {
     } finally { setBusy(false); }
   }
 
+  async function deleteDevice(device: Device) {
+    if (!db || !shop || busy) return;
+    if (!window.confirm(`هل تريد حذف الجهاز "${device.name}" نهائياً من قائمة أجهزة المحل؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
+    setBusy(true); setNotice("");
+    try {
+      const activeSessions = await getDocs(firestoreQuery(
+        collection(db, "shops", shop.id, "sessions"),
+        where("deviceId", "==", device.id),
+        where("status", "==", "active")
+      ));
+      if (!activeSessions.empty) {
+        setNotice("لا يمكن حذف الجهاز الآن؛ توجد جلسة نشطة عليه. أنهِ الجلسة أولاً.");
+        return;
+      }
+      await deleteDoc(doc(db, "shops", shop.id, "devices", device.id));
+      setDevices(current => current.filter(item => item.id !== device.id));
+      if (preferredDevice === device.id) setPreferredDevice("");
+      setNotice(`تم حذف الجهاز "${device.name}" من قاعدة بيانات المحل.`);
+      await loadWorkspace();
+    } catch (error) {
+      setNotice("تعذر حذف الجهاز: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
+    } finally { setBusy(false); }
+  }
+
   async function saveShopProfile(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!db || !shop || shop.ownerId !== user?.uid || editShopName.trim().length < 2) {
@@ -278,7 +302,7 @@ export default function Home() {
           <section className="panel devices-panel" id="devices">
             <div className="panel-heading"><div><h2>الأجهزة</h2><p>حالة جميع الأجهزة المسجلة في محلك</p></div><button className="secondary-btn" onClick={() => setShowAdd(true)}><SlidersHorizontal size={16}/> إضافة / إدارة الأجهزة</button></div>
             <div className="toolbar"><div className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم الجهاز..."/></div><span className="device-total">{filtered.length} جهاز</span></div>
-            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type === "Smart TV" ? `${device.smartTvBrand ?? "شاشة"} • ${device.smartTvPlatform ?? "نظام غير محدد"}` : device.type} <span>•</span> {device.rate === null ? "السعر غير محدد" : `${device.rate.toFixed(2)} ج / ساعة`}</div>{device.type === "Smart TV" && <><div className="device-type">حالة الشاشة: {device.controlState === "connected" ? "مقترنة" : "بانتظار الاقتران"}</div><div className="device-footer"><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "GET_STATE"); setNotice(result ? (JSON.parse(result).ok ? "الشاشة متصلة: " + JSON.parse(result).state : "تعذر فحص الشاشة: " + (JSON.parse(result).error || "خطأ")) : "افتح النظام من تطبيق MY CYBER على الهاتف للتحكم المحلي."); }}>فحص الاتصال</button><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "SET_ACTIVE"); setNotice(result && JSON.parse(result).ok ? "تم تأكيد إظهار الشاشة." : "لم يصل تأكيد من الشاشة."); }}>إظهار</button><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "SET_BLACK"); setNotice(result && JSON.parse(result).ok ? "تم تأكيد الشاشة السوداء." : "لم يصل تأكيد من الشاشة."); }}>شاشة سوداء</button></div></>}<div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button></div></article>)}</div>
+            <div className="device-grid">{filtered.map(device => <article className="device-card" key={device.id}><div className="device-card-top"><div className={`device-icon ${device.type.toLowerCase()}`}><Gamepad2 size={21}/></div><button className="dots-btn" aria-label={`فتح مؤقّت ${device.name}`} onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}><MoreHorizontal size={20}/></button></div><div className="device-name">{device.name}</div><div className="device-type">{device.type === "Smart TV" ? `${device.smartTvBrand ?? "شاشة"} • ${device.smartTvPlatform ?? "نظام غير محدد"}` : device.type} <span>•</span> {device.rate === null ? "السعر غير محدد" : `${device.rate.toFixed(2)} ج / ساعة`}</div>{device.type === "Smart TV" && <><div className="device-type">حالة الشاشة: {device.controlState === "connected" ? "مقترنة" : "بانتظار الاقتران"}</div><div className="device-footer"><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "GET_STATE"); setNotice(result ? (JSON.parse(result).ok ? "الشاشة متصلة: " + JSON.parse(result).state : "تعذر فحص الشاشة: " + (JSON.parse(result).error || "خطأ")) : "افتح النظام من تطبيق MY CYBER على الهاتف للتحكم المحلي."); }}>فحص الاتصال</button><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "SET_ACTIVE"); setNotice(result && JSON.parse(result).ok ? "تم تأكيد إظهار الشاشة." : "لم يصل تأكيد من الشاشة."); }}>إظهار</button><button className="text-action" type="button" onClick={() => { const result = window.MyCyberTV?.controlScreen(device.name, "SET_BLACK"); setNotice(result && JSON.parse(result).ok ? "تم تأكيد الشاشة السوداء." : "لم يصل تأكيد من الشاشة."); }}>شاشة سوداء</button></div></>}<div className="device-footer"><Status status={device.status}/><button className="text-action" onClick={() => { setPreferredDevice(device.id); document.getElementById("operations")?.scrollIntoView({behavior:"smooth"}); }}>فتح المؤقّت</button><button className="text-action danger-action" type="button" disabled={busy} onClick={() => void deleteDevice(device)}><Trash2 size={14}/> حذف الجهاز</button></div></article>)}</div>
             {filtered.length === 0 && <div className="empty-state">لا توجد أجهزة محفوظة أو تطابق البحث.</div>}
           </section>
           
