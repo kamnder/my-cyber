@@ -55,11 +55,8 @@ class ChiakiPs4Bridge(
         callback: (Ps4OperationResult<Ps4PairedConsole>) -> Unit
     ) {
         val service = pairingService
-        if (service == null) {
-            callback(notImplemented("pairing_service_not_configured"))
-        } else {
-            service.pair(console, accountIdHex, pin, callback)
-        }
+        if (service == null) callback(notImplemented("pairing_service_not_configured"))
+        else service.pair(console, accountIdHex, pin, callback)
     }
 
     override fun wake(consoleId: String, callback: (Ps4OperationResult<Unit>) -> Unit) {
@@ -103,11 +100,8 @@ class ChiakiPs4Bridge(
                 ensureConnected(consoleId)
                 check(NativePs4Engine.nativeRequestRestMode()) { "ps4_rest_mode_request_rejected" }
                 stopNativeSession()
-                Ps4OperationResult(
-                    Ps4OperationState.SUCCEEDED,
-                    Unit,
-                    "rest_mode_request_accepted_console_standby_unconfirmed"
-                )
+                Ps4OperationResult(Ps4OperationState.SUCCEEDED, Unit,
+                    "rest_mode_request_accepted_console_standby_unconfirmed")
             }.getOrElse {
                 stopNativeSession()
                 Ps4OperationResult<Unit>(
@@ -120,7 +114,6 @@ class ChiakiPs4Bridge(
         }
     }
 
-    /** Release every held key when the Android host loses foreground focus. */
     fun releaseControlsOnBackground() {
         remoteWorker.execute {
             val releasedMask = controllerState.releaseAll()
@@ -130,7 +123,6 @@ class ChiakiPs4Bridge(
         }
     }
 
-    /** Stop transport and release held keys when the Android host is shutting down. */
     fun close() {
         remoteWorker.execute { stopNativeSession() }
         remoteWorker.shutdown()
@@ -168,9 +160,7 @@ class ChiakiPs4Bridge(
 
     private fun stopNativeSession() {
         controllerState.releaseAll()
-        if (activeConsoleId != null) {
-            runCatching { NativePs4Engine.nativeStopControlSession() }
-        }
+        if (activeConsoleId != null) runCatching { NativePs4Engine.nativeStopControlSession() }
         activeConsoleId = null
     }
 
@@ -178,7 +168,7 @@ class ChiakiPs4Bridge(
         Ps4OperationResult<T>(Ps4OperationState.NOT_IMPLEMENTED, message = reason)
 }
 
-/** Pure parser so native discovery responses can be validated without a physical console. */
+/** Pure parser for validated PS4 discovery responses. */
 internal fun parsePs4DiscoveryPayload(payload: String): Ps4OperationResult<List<Ps4Console>> {
     val root = JSONObject(payload)
     if (!root.optBoolean("ok", false)) {
@@ -194,12 +184,13 @@ internal fun parsePs4DiscoveryPayload(payload: String): Ps4OperationResult<List<
             for (index in 0 until consolesJson.length()) {
                 val item = consolesJson.optJSONObject(index) ?: continue
                 val host = item.optString("host").trim()
-                if (host.isEmpty()) continue
                 val hostId = item.optString("hostId").trim()
+                // IP addresses can change; never use them as a persistent console identity.
+                if (host.isEmpty() || hostId.isEmpty()) continue
                 val name = item.optString("name").trim().ifEmpty { "PlayStation 4" }
                 add(
                     Ps4Console(
-                        id = hostId.ifEmpty { host },
+                        id = hostId,
                         name = name,
                         host = host,
                         isStandby = item.optString("state").trim().equals("standby", ignoreCase = true),

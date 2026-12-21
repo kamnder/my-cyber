@@ -27,10 +27,7 @@ class Ps4LocalRuntime(
     private val executor = Ps4RemoteCommandExecutor(store, bridge)
     private var commandListener: ListenerRegistration? = null
 
-    /**
-     * Starts the on-site listener only for an already authenticated Firebase member.
-     * The caller must complete native member sign-in first when no session exists.
-     */
+    /** Starts the on-site listener only for an authenticated member. */
     @Synchronized
     fun startCommandListener(onError: (Exception) -> Unit): Boolean {
         if (shopId.isBlank() || auth.currentUser == null) return false
@@ -58,8 +55,8 @@ class Ps4LocalRuntime(
     }
 
     /**
-     * Register a console only after native registration succeeded and the local
-     * Keystore vault contains its credentials. The cloud document contains metadata only.
+     * Pair locally first, then register minimal metadata only after verifying that the
+     * signed-in UID has a real membership document. No availability or price is inferred.
      */
     fun pairConsole(
         discovered: Ps4Console,
@@ -72,6 +69,11 @@ class Ps4LocalRuntime(
             callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "shop_member_sign_in_required"))
             return
         }
+        if (discovered.id.isBlank() || discovered.id == discovered.host) {
+            callback(Ps4OperationResult(Ps4OperationState.FAILED, message = "stable_console_identity_unavailable"))
+            return
+        }
+
         val deviceId = stableDeviceId(discovered.id)
         val localIdentity = discovered.copy(id = deviceId)
         bridge.pair(localIdentity, pin, accountIdHex) { paired ->
@@ -79,19 +81,31 @@ class Ps4LocalRuntime(
                 callback(paired)
                 return@pair
             }
+
+            val memberRef = firestore.collection("shops").document(shopId)
+                .collection("members").document(uid)
             val deviceRef = firestore.collection("shops").document(shopId)
                 .collection("devices").document(deviceId)
             val now = com.google.firebase.firestore.FieldValue.serverTimestamp()
+
             firestore.runTransaction { transaction ->
-                val existing = transaction.get(deviceRef)
-                if (existing.exists() && existing.getString("deviceType") != "PS4") {
-                    throw IllegalStateException("device_identity_conflict")
+                val membership = transaction.get(memberRef)
+                if (!membership.exists()) {
+                    throw IllegalStateException("shop_membership_required")
                 }
+                val existing = transaction.get(deviceRef)
+                if (existing.exists()) {
+                    if (existing.getString("deviceType") != "PS4") {
+                        throw IllegalStateException("device_identity_conflict")
+                    }
+                    if (existing.getString("ps4PairingState") != "paired") {
+                        throw IllegalStateException("untrusted_existing_ps4_record")
+                    }
+                }
+
                 val fields = mutableMapOf<String, Any>(
                     "name" to (paired.value?.displayName ?: discovered.name.ifBlank { "PlayStation 4" }),
                     "deviceType" to "PS4",
-                    "status" to "available",
-                    "hourlyRatePiasters" to 5000,
                     "ps4PairingState" to "paired",
                     "ps4PairedByUid" to uid,
                     "ps4PairedAt" to now,
