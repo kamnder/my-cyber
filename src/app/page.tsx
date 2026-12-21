@@ -58,10 +58,6 @@ export default function Home() {
   const [selectedPs4, setSelectedPs4] = useState("");
   const [ps4Busy, setPs4Busy] = useState(false);
   const [ps4Commands, setPs4Commands] = useState<Ps4RemoteCommand[]>([]);
-  const [simPs4Power, setSimPs4Power] = useState<"standby" | "awake">("standby");
-  const [simPs4Connected, setSimPs4Connected] = useState(false);
-  const [simPs4Log, setSimPs4Log] = useState<string[]>(["المحاكي جاهز — لا يوجد اتصال بجهاز حقيقي."]);
-  const [simPs4Held, setSimPs4Held] = useState<string[]>([]);
 
   const loadWorkspace = useCallback(async () => {
     const uid = auth?.currentUser?.uid;
@@ -180,6 +176,7 @@ export default function Home() {
 
   async function addDevice(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (newType === "PS4") { setNotice("Pair PS4 from the Android app before adding it."); return; }
     const rate = Number(newRate);
     if (!db || !shop || !newName.trim() || !Number.isFinite(rate) || rate < 0 || !Number.isSafeInteger(Math.round(rate * 100))) return;
     setBusy(true); setNotice("");
@@ -241,97 +238,12 @@ export default function Home() {
     reader.readAsDataURL(file);
   }
 
-  async function authorizePs4Agent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const agentUid = ps4AgentUid.trim() || user?.uid || "";
-    if (!db || !shop || shop.ownerId !== user?.uid || !agentUid || agentUid.length < 10) {
-      setNotice("أدخل UID الصحيح لحساب Firebase المسجّل على جهاز Android في المحل.");
-      return;
-    }
-    setPs4Busy(true); setNotice("");
-    try {
-      await setDoc(doc(db, "shops", shop.id, "remoteAgents", agentUid), {
-        agentUid,
-        label: ps4AgentLabel.trim().slice(0, 80) || "جهاز المحل",
-        enabled: true
-      }, { merge: true });
-      setNotice("تم اعتماد جهاز Android لاستقبال أوامر PS4. تأكد أن التطبيق مسجّل بالحساب نفسه.");
-    } catch (error) {
-      setNotice("تعذر اعتماد جهاز Android: " + (error instanceof Error ? error.message : "خطأ غير معروف"));
-    } finally { setPs4Busy(false); }
-  }
+  async function authorizePs4Agent(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setNotice("UID alone does not prove PS4 pairing. Pair from Android first."); }
 
-  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) {
-    const agentUid = ps4AgentUid.trim() || user?.uid || "";
-    if (!db || !shop || !user || !selectedPs4 || !agentUid) {
-      setNotice("اختر جهاز PS4 وأدخل UID جهاز Android المعتمد أولاً.");
-      return;
-    }
-    setPs4Busy(true); setNotice("");
-    try {
-      const commands = collection(db, "shops", shop.id, "remoteCommands");
-      const commandRef = doc(commands);
-      const now = Date.now();
-      await setDoc(commandRef, {
-        commandId: commandRef.id,
-        deviceId: selectedPs4,
-        agentUid,
-        requestedBy: user.uid,
-        type,
-        ...(key ? { key } : {}),
-        status: "QUEUED",
-        issuedAt: serverTimestamp(),
-        expiresAt: Timestamp.fromMillis(now + 90_000)
-      });
-      setNotice(type === "WAKE"
-        ? "تم إرسال أمر إيقاظ PS4 إلى جهاز المحل. انتظر نتيجة التنفيذ."
-        : type === "REST_MODE"
-          ? "تم إرسال طلب وضع الاستعداد إلى PS4. تأكيد الاستعداد الفعلي يعتمد على اتصال الجهاز."
-          : `تم إرسال أمر زر ${key ?? ""} إلى PS4.`);
-    } catch (error) {
-      setNotice("تعذر إرسال أمر PS4. تحقق من اعتماد جهاز Android وقواعد Firestore: " + (error instanceof Error ? error.message : "خطأ"));
-    } finally { setPs4Busy(false); }
-  }
+  async function sendPs4Command(type: "WAKE" | "REST_MODE" | "KEY_DOWN" | "KEY_UP" | "KEY_TAP", key?: string) { void type; void key; setNotice("PS4 controls remain locked until Android confirms real pairing."); }
 
   async function tapPs4Key(key: string) {
     await sendPs4Command("KEY_TAP", key);
-  }
-
-  function simulatePs4(action: "WAKE" | "CONNECT" | "DISCONNECT" | "REST_MODE" | "KEY") {
-    const stamp = new Date().toLocaleTimeString("ar-EG");
-    if (action === "WAKE") {
-      setSimPs4Power("awake"); setSimPs4Connected(false); setSimPs4Held([]);
-      setSimPs4Log(current => [`${stamp} — محاكاة إرسال Wake؛ الجهاز أصبح مستيقظاً في النموذج.`, ...current].slice(0, 12));
-      return;
-    }
-    if (action === "CONNECT") {
-      if (simPs4Power !== "awake") {
-        setSimPs4Log(current => [`${stamp} — رُفض الاتصال: PS4 في وضع الاستعداد.`, ...current].slice(0, 12));
-        return;
-      }
-      setSimPs4Connected(true);
-      setSimPs4Log(current => [`${stamp} — محاكاة ConnectedEvent: جلسة التحكم متصلة.`, ...current].slice(0, 12));
-      return;
-    }
-    if (action === "DISCONNECT") {
-      setSimPs4Connected(false); setSimPs4Held([]);
-      setSimPs4Log(current => [`${stamp} — قطع الاتصال وتحرير كل الأزرار المضغوطة.`, ...current].slice(0, 12));
-      return;
-    }
-    if (action === "REST_MODE") {
-      if (!simPs4Connected) {
-        setSimPs4Log(current => [`${stamp} — رُفض طلب الاستعداد: لا توجد جلسة Remote Play متصلة.`, ...current].slice(0, 12));
-        return;
-      }
-      setSimPs4Power("standby"); setSimPs4Connected(false); setSimPs4Held([]);
-      setSimPs4Log(current => [`${stamp} — محاكاة قبول طلب Rest Mode؛ حالة المحاكي Standby.`, ...current].slice(0, 12));
-      return;
-    }
-    if (!simPs4Connected) {
-      setSimPs4Log(current => [`${stamp} — رُفض الزر: لا توجد جلسة تحكم متصلة.`, ...current].slice(0, 12));
-      return;
-    }
-    setSimPs4Log(current => [`${stamp} — محاكاة KEY_TAP: ضغط ثم تحرير الزر.`, ...current].slice(0, 12));
   }
 
   async function signOut() {
@@ -387,11 +299,6 @@ export default function Home() {
           </section>
           <section className="panel" id="ps4-remote">
             <div className="panel-heading"><div><h2>ريموت PS4</h2><p>أوامر مباشرة عبر جهاز Android الموجود في المحل.</p></div><Gamepad2 size={20}/></div>
-            {shop.ownerId === user.uid && <form className="shop-settings-form" onSubmit={authorizePs4Agent}>
-              <label>UID حساب Firebase على جهاز Android<input required minLength={10} value={ps4AgentUid || user.uid} onChange={e=>setPs4AgentUid(e.target.value)} placeholder="UID من حساب جهاز المحل"/></label>
-              <label>اسم جهاز المحل<input maxLength={80} value={ps4AgentLabel} onChange={e=>setPs4AgentLabel(e.target.value)}/></label>
-              <button className="secondary-btn" disabled={ps4Busy}>اعتماد / تفعيل جهاز Android</button>
-            </form>}
             <div className="operations-grid">
               <div className="operation-card">
                 <label>جهاز PS4<select value={selectedPs4} onChange={e=>setSelectedPs4(e.target.value)}><option value="">اختر جهاز PS4</option>{devices.filter(d=>d.type==="PS4").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
@@ -424,35 +331,13 @@ export default function Home() {
             </div>
             <div className="notice">لا تُرسل بيانات الاقتران أو كلمات المرور إلى Firebase. يجب اعتماد UID جهاز Android من صاحب المحل، وإتمام اقتران PS4 محلياً على جهاز المحل قبل استخدام الأزرار.</div>
           </section>
-          <section className="panel" id="ps4-simulator">
-            <div className="panel-heading"><div><h2>محاكي PS4 الهندسي</h2><p>اختبار تسلسل Wake → Connected → أزرار → Rest Mode دون إرسال أي اتصال شبكي.</p></div><Gamepad2 size={20}/></div>
-            <div className="notice">محاكاة برمجية فقط — لا تتحكم في جهاز PS4 حقيقي ولا تغيّر بيانات Firebase.</div>
-            <div className="stats-grid">
-              <Stat icon={<Monitor/>} label="حالة الطاقة" value={simPs4Power === "awake" ? "مستيقظ" : "استعداد"} hint="حالة افتراضية داخل المحاكي" tone="blue"/>
-              <Stat icon={<Activity/>} label="جلسة التحكم" value={simPs4Connected ? "متصلة" : "غير متصلة"} hint="تحاكي ConnectedEvent" tone="green"/>
-              <Stat icon={<Gamepad2/>} label="الأزرار المضغوطة" value={String(simPs4Held.length)} hint="يجب أن تعود إلى صفر عند الفصل" tone="purple"/>
-              <Stat icon={<ShieldCheck/>} label="النمط" value="محاكاة" hint="لا يوجد PS4 فعلي" tone="orange"/>
-            </div>
-            <div className="modal-actions" style={{flexWrap:"wrap",marginTop:16}}>
-              <button type="button" className="primary-btn" onClick={()=>simulatePs4("WAKE")}>1. محاكاة تشغيل PS4</button>
-              <button type="button" className="secondary-btn" disabled={simPs4Power !== "awake" || simPs4Connected} onClick={()=>simulatePs4("CONNECT")}>2. محاكاة الاتصال</button>
-              <button type="button" className="secondary-btn" disabled={!simPs4Connected} onClick={()=>simulatePs4("KEY")}>3. تجربة KEY_TAP</button>
-              <button type="button" className="secondary-btn" disabled={!simPs4Connected} onClick={()=>simulatePs4("REST_MODE")}>4. محاكاة وضع الاستعداد</button>
-              <button type="button" className="secondary-btn" onClick={()=>simulatePs4("DISCONNECT")}>فصل وتحرير الأزرار</button>
-              <button type="button" className="secondary-btn" onClick={()=>{setSimPs4Power("standby");setSimPs4Connected(false);setSimPs4Held([]);setSimPs4Log(["تمت إعادة ضبط المحاكي."]);}}>إعادة ضبط</button>
-            </div>
-            <div className="operation-card" style={{marginTop:16}}>
-              <h3>سجل المحاكاة</h3>
-              <div className="command-history">{simPs4Log.map((line,index)=><div className="alert-line" key={index}>{line}</div>)}</div>
-            </div>
-          </section>
           <OperationsPanel db={db} shopId={shop.id} userId={user.uid} shopName={shop.name} shopLogo={shop.logoDataUrl} devices={devices} preferredDeviceId={preferredDevice} onDeviceSelected={() => setPreferredDevice("")} onRefresh={loadWorkspace}/>
           <section className="panel shop-settings" id="shop-settings"><div className="panel-heading"><div><h2>بيانات المحل والفاتورة</h2><p>الاسم والصورة التي ستظهر في فواتير هذا المحل.</p></div><SlidersHorizontal size={19}/></div>{shop.ownerId === user.uid ? <form className="shop-settings-form" onSubmit={saveShopProfile}><label>اسم المحل<input required minLength={2} maxLength={120} value={editShopName} onChange={e=>setEditShopName(e.target.value)} /></label><label>صورة المحل<input type="file" accept="image/*" onChange={e=>handleShopLogo(e.target.files?.[0])}/></label>{shopLogo && <img className="shop-logo-preview" src={shopLogo} alt="معاينة صورة المحل"/>}<div className="modal-actions"><button className="primary-btn" disabled={busy}>حفظ بيانات المحل</button></div></form> : <p className="muted-copy">تعديل اسم وصورة المحل متاح لصاحب المحل فقط.</p>}</section>
           <div className="panel mini-panel"><div className="panel-heading"><div><h2>حالة النظام</h2><p>الأجهزة والجلسات والمعاملات مرتبطة بقاعدة بيانات المحل.</p></div><ShieldCheck size={19}/></div><div className="alert-line"><span className="alert-dot"/> أجهزة تحت الصيانة <b>{devices.filter(d => d.status === "صيانة").length}</b></div><div className="alert-line muted">تظهر حالة الأجهزة حسب آخر تحديث محفوظ.</div></div>
           <footer>MY CYBER <span>•</span> الإصدار 0.3 <span>•</span> جميع المبالغ بالجنيه المصري <span>•</span> المطور <b className="creator-name">KAMNDER</b> <span>•</span> <a className="creator-contact" href="https://wa.me/249915121132?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D9%85%D8%B9%20%D9%85%D9%86%D8%B4%D8%A6%20MY%20CYBER" target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> 249915121132</a></footer>
         </div>
       </section>
-      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>PS5</option><option>PS4</option><option>PC</option><option>Smart TV</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><div className="notice">سيتم تسجيل الشاشة كجهاز. التحكم عن بُعد يظل غير مفعّل حتى إتمام الاقتران واختبار أمر الاستعداد على موديل الشاشة.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={17}/> {busy ? "جارٍ الحفظ..." : "حفظ الجهاز"}</button></div></form></div>}
+      {showAdd && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowAdd(false); }}><form className="modal" onSubmit={addDevice}><div className="modal-head"><div><h2>إضافة جهاز جديد</h2><p>سيتم حفظ الجهاز في قاعدة بيانات المحل.</p></div><button type="button" className="icon-btn" onClick={() => setShowAdd(false)}><X size={19}/></button></div><label>اسم الجهاز<input required maxLength={80} value={newName} onChange={e => setNewName(e.target.value)} placeholder="مثال: جهاز 07"/></label><label>نوع الجهاز<select value={newType} onChange={e => setNewType(e.target.value as DeviceType)}><option>PS5</option><option>PC</option><option>Smart TV</option></select></label>{newType === "Smart TV" && <><label>الشركة المصنّعة<select value={tvBrand} onChange={e => setTvBrand(e.target.value)}><option>غير محدد</option><option>Samsung</option><option>LG</option><option>Sony</option><option>TCL</option><option>Hisense</option><option>Philips</option><option>Sharp</option><option>غير ذلك</option></select></label><label>نظام الشاشة<select value={tvPlatform} onChange={e => setTvPlatform(e.target.value)}><option>Android TV</option><option>Google TV</option><option>Samsung Tizen</option><option>LG webOS</option><option>Roku TV</option><option>Fire TV</option><option>نظام آخر / غير معروف</option></select></label><div className="notice">سيتم تسجيل الشاشة كجهاز. التحكم عن بُعد يظل غير مفعّل حتى إتمام الاقتران واختبار أمر الاستعداد على موديل الشاشة.</div></>}<label>السعر بالجنيه / الساعة<input required type="number" min="0" step="0.01" value={newRate} onChange={e => setNewRate(e.target.value)}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setShowAdd(false)}>إلغاء</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={17}/> {busy ? "جارٍ الحفظ..." : "حفظ الجهاز"}</button></div></form></div>}
     </main>
   );
 }
