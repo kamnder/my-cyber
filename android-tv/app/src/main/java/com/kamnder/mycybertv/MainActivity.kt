@@ -18,7 +18,10 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == LocalTvCommandService.ACTION_SHOW_ACTIVE) finish()
+            when (intent?.action) {
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> finish()
+                LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
+            }
         }
     }
 
@@ -34,6 +37,12 @@ class MainActivity : Activity() {
         val filter = IntentFilter(LocalTvCommandService.ACTION_SHOW_ACTIVE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_LOCKED, false) == true) showBlackScreen()
     }
 
     override fun onDestroy() {
