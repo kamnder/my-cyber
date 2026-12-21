@@ -102,6 +102,7 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
                 showLockedScreen()
                 JSONObject().put("ok", true).put("state", "BLACK")
             }
@@ -156,6 +157,7 @@ class LocalTvCommandService : Service() {
         private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
+        const val ACTION_SHOW_BLACK = "com.kamnder.mycybertv.SHOW_BLACK"
         private const val CHANNEL_ID = "mycyber_tv_local"
         private const val NOTIFICATION_ID = 3888
     }
