@@ -14,7 +14,6 @@ import { getFirebaseServices } from "@/lib/firebase";
 import OperationsPanel from "@/components/OperationsPanel";
 
 type DeviceStatus = "متاح" | "يعمل الآن" | "صيانة";
-declare global { interface Window { MyCyberTV?: { pairScreen: (host: string, pin: string, deviceName: string) => string; controlScreen: (deviceName: string, action: string) => string } } }
 type DeviceType = "PS5" | "PS4" | "PC" | "Smart TV";
 type Device = { id: string; name: string; type: DeviceType; status: DeviceStatus; rate: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
 type DbDevice = { id: string; name: string; deviceType: DeviceType; status?: "available" | "running" | "maintenance"; hourlyRatePiasters?: number | null; smartTvPlatform?: string; smartTvBrand?: string; controlState?: string; ps4PairingState?: string; ps4PairedByUid?: string };
