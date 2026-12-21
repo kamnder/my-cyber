@@ -1,5 +1,6 @@
 package com.kamnder.mycyber
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -8,36 +9,40 @@ import java.io.PrintWriter
 import java.net.InetSocketAddress
 import java.net.Socket
 
-data class LocalTv(val name: String, val host: String, val port: Int, val token: String)
+data class LocalTv(val deviceName: String, val host: String, val port: Int, val token: String)
 
 object TvLocalClient {
     private const val PREFS = "mycyber_local_tvs"
     private const val DEVICES = "devices"
     private const val TV_PORT = 38888
 
-    fun load(context: android.content.Context): List<LocalTv> {
-        val raw = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+    fun load(context: Context): List<LocalTv> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(DEVICES, "[]") ?: "[]"
         return runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                LocalTv(item.optString("name", "شاشة"), item.optString("host"),
-                    item.optInt("port", TV_PORT), item.optString("token"))
-                    .takeIf { it.host.isNotBlank() && it.token.isNotBlank() }
+                LocalTv(item.optString("deviceName", item.optString("name", "شاشة")),
+                    item.optString("host"), item.optInt("port", TV_PORT), item.optString("token"))
+                    .takeIf { it.deviceName.isNotBlank() && it.host.isNotBlank() && it.token.isNotBlank() }
             }
         }.getOrDefault(emptyList())
     }
 
-    fun pair(host: String, pin: String): LocalTv {
+    fun findByDeviceName(context: Context, deviceName: String): LocalTv? =
+        load(context).singleOrNull { it.deviceName == deviceName }
+
+    fun pair(host: String, pin: String, deviceName: String): LocalTv {
         require(host.isNotBlank()) { "أدخل عنوان IP للشاشة." }
+        require(deviceName.isNotBlank()) { "أدخل اسم الجهاز كما يظهر في لوحة MY CYBER." }
         require(pin.matches(Regex("^[0-9]{6}$"))) { "رمز الاقتران يجب أن يتكون من 6 أرقام." }
         val response = request(host, TV_PORT, JSONObject().put("action", "PAIR").put("pin", pin))
         if (!response.optBoolean("ok") || !response.optBoolean("paired"))
             throw IllegalStateException(response.optString("error", "PAIRING_FAILED"))
         val token = response.optString("token")
         if (token.isBlank()) throw IllegalStateException("لم يصل مفتاح الاقتران من الشاشة.")
-        return LocalTv("شاشة $host", host, response.optInt("port", TV_PORT), token)
+        return LocalTv(deviceName, host, response.optInt("port", TV_PORT), token)
     }
 
     fun command(tv: LocalTv, action: String): String {
@@ -49,14 +54,14 @@ object TvLocalClient {
         return response.optString("state", "OK")
     }
 
-    fun save(context: android.content.Context, tv: LocalTv) {
-        val all = load(context).filterNot { it.host == tv.host }
+    fun save(context: Context, tv: LocalTv) {
+        val all = load(context).filterNot { it.deviceName == tv.deviceName || it.host == tv.host }
         val array = JSONArray()
         (all + tv).forEach {
-            array.put(JSONObject().put("name", it.name).put("host", it.host)
+            array.put(JSONObject().put("deviceName", it.deviceName).put("host", it.host)
                 .put("port", it.port).put("token", it.token))
         }
-        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(DEVICES, array.toString()).apply()
     }
 
