@@ -42,6 +42,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   const [tick, setTick] = useState(Date.now());
   const [lastInvoice, setLastInvoice] = useState<Invoice | null>(null);
   const alarmed = useRef<Set<string>>(new Set());
+  const finishSessionRef = useRef<(session: SessionRecord, automatic?: boolean) => Promise<void>>(async () => {});
 
   const sessionsPath = useMemo(() => collection(db, "shops", shopId, "sessions"), [db, shopId]);
   const ledgerPath = useMemo(() => collection(db, "shops", shopId, "transactions"), [db, shopId]);
@@ -98,7 +99,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     if ("Notification" in window && Notification.permission === "granted") {
       new Notification("انتهى وقت الجلسة", { body: `سيتم إنهاء جلسة ${expiredSession.deviceName} وإظلام الشاشة تلقائياً.` });
     }
-    void finishSession(expiredSession, true);
+    void finishSessionRef.current(expiredSession, true);
   }, [sessions, tick, busy]);
 
   const summary = useMemo(() => summarizeLedger(ledger), [ledger]);
