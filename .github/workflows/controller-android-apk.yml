@@ -1,54 +1,49 @@
-name: Build MY CYBER Controller APK
+name: Build MY CYBER Phone APK
 
 on:
+  push:
+    branches: [feature/local-tv-control]
+    paths:
+      - 'android/**'
+      - 'src/components/OperationsPanel.tsx'
+      - '.github/workflows/controller-android-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build-phone-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout development branch
-        uses: actions/checkout@v4
-        with:
-          ref: feature/production-operations
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-
-      - name: Add Firebase Android configuration
-        working-directory: android-controller
-        env:
-          FIREBASE_ANDROID_JSON: ${{ secrets.FIREBASE_ANDROID_JSON }}
+      - name: Install Android platform and native build tools
+        shell: bash
         run: |
-          if [ -z "$FIREBASE_ANDROID_JSON" ]; then
-            echo "Missing repository secret FIREBASE_ANDROID_JSON"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager was not found under $SDK_ROOT"
             exit 1
           fi
-          mkdir -p app
-          printf '%s' "$FIREBASE_ANDROID_JSON" > app/google-services.json
-
-      - name: Build debug APK
-        working-directory: android-controller
-        run: gradle --no-daemon :app:assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "ndk;26.1.10909125" "cmake;3.22.1"
+      - name: Build MY CYBER phone debug APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app
+      - name: Run Android host unit tests
+        working-directory: android
+        run: gradle --no-daemon :app:testDebugUnitTest -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app
+      - uses: actions/upload-artifact@v4
         with:
-          name: my-cyber-controller-debug
-          path: android-controller/app/build/outputs/apk/debug/app-debug.apk
+          name: my-cyber-phone-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
