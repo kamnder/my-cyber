@@ -31,8 +31,12 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
   const loadDrinks = useCallback(async () => {
     setLoading(true);
     try {
-      const snapshot = await getDocs(drinksPath);
+      const [snapshot, sessionSnapshot] = await Promise.all([
+        getDocs(drinksPath),
+        getDocs(query(collection(db, "shops", shopId, "sessions"), where("status", "==", "active")))
+      ]);
       setDrinks(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as Drink)).filter(item => item.active !== false).sort((a,b) => a.name.localeCompare(b.name, "ar")));
+      setSessions(sessionSnapshot.docs.map(item => ({ id: item.id, ...item.data() } as SessionRecord)));
     } catch (error) {
       setMessage("تعذر تحميل قائمة المشروبات: " + (error instanceof Error ? error.message : "خطأ"));
     } finally { setLoading(false); }
