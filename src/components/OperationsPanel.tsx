@@ -17,7 +17,7 @@ type Props = {
   onRefresh: () => Promise<void>;
 };
 type LedgerView = LedgerRecord & { createdAt?: number };
-type Invoice = { number: string; deviceName: string; startedAt: number; endedAt: number; amount: number; duration: string };
+type Invoice = { number: string; deviceName: string; startedAt: number; endedAt: number; amount: number; sessionAmount: number; drinkAmount: number; duration: string };
 
 const moneyInput = (value: string) => Math.round(Number(value) * 100);
 const recentWindow = 90 * 24 * 60 * 60 * 1000;
@@ -233,13 +233,15 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         });
       }
       const tvCommandQueued = sendLocalTvState(session.deviceName, false);
+      const drinkAmount = ledger.filter(item => item.kind === "drink_sale" && item.sessionId === session.id).reduce((sum, item) => sum + item.amountPiasters, 0);
+      const invoiceAmount = amount + drinkAmount;
       const duration = formatDuration(Math.max(0, now - session.startedAt));
-      setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount, duration });
+      setLastInvoice({ number: transactionRef.id.slice(0, 10).toUpperCase(), deviceName: session.deviceName, startedAt: session.startedAt, endedAt: now, amount: invoiceAmount, sessionAmount: amount, drinkAmount, duration });
       if (navigator.onLine) {
-        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `قيمة الفاتورة: ${formatEgp(amount)} وتم حفظ الحركة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
+        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `إجمالي الفاتورة: ${formatEgp(invoiceAmount)} وتم حفظ الحركة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
         await Promise.all([refresh(true), onRefresh()]);
       } else {
-        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `الفاتورة ${formatEgp(amount)} محفوظة محلياً وتنتظر المزامنة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
+        setMessage((automatic ? "انتهى الوقت وتم إنهاء الجلسة تلقائياً. " : "انتهت الجلسة. ") + `إجمالي الفاتورة ${formatEgp(invoiceAmount)} محفوظ محلياً وينتظر المزامنة.` + (tvCommandQueued ? " وتم إرسال أمر الشاشة السوداء محلياً." : " تعذر إرسال أمر الشاشة السوداء؛ تحقق من اتصال الشاشة المحلي."));
         void onRefresh();
       }
       if (!automatic) window.setTimeout(() => window.print(), 350);
@@ -360,7 +362,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         <p>رقم الفاتورة: {lastInvoice.number}</p><p>الجهاز: {lastInvoice.deviceName}</p>
         <p>بداية الجلسة: {new Date(lastInvoice.startedAt).toLocaleString("ar-EG")}</p>
         <p>نهاية الجلسة: {new Date(lastInvoice.endedAt).toLocaleString("ar-EG")}</p>
-        <p>مدة الاستخدام: {lastInvoice.duration}</p><h2>الإجمالي: {formatEgp(lastInvoice.amount)}</h2>
+        <p>مدة الاستخدام: {lastInvoice.duration}</p><p>قيمة الجلسة: {formatEgp(lastInvoice.sessionAmount)}</p><p>طلبات المشروبات: {formatEgp(lastInvoice.drinkAmount)}</p><h2>الإجمالي: {formatEgp(lastInvoice.amount)}</h2>
         <p>شكراً لزيارتكم</p>
       </div> : <div className="receipt"><h1>{shopName || "MY CYBER"}</h1><h2>كشف معاملات المحل</h2>{ledger.map(item => <p key={item.id}>{item.note} — {formatEgp(item.amountPiasters)}</p>)}</div>}
     </div>
