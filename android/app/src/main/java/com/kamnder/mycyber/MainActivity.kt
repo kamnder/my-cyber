@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, dp(12))
         }
         navButtons.clear()
-        listOf("⌂ الرئيسية" to "home", "◷ الجلسات" to "sessions", "▣ الأجهزة" to "devices", "♧ المشروبات" to "drinks", "▤ الفواتير" to "history")
+        listOf("الرئيسية" to "home", "الجلسات" to "sessions", "الأجهزة" to "devices", "المشروبات" to "drinks", "الفواتير" to "history")
             .forEach { (title, key) ->
                 val b = button(title, if (currentTab == key) accent else panel) {
                     currentTab = key
@@ -380,7 +380,10 @@ class MainActivity : Activity() {
         for (i in 0 until drinks.length()) {
             val d = drinks.getJSONObject(i)
             card {
-                addView(label("◌  ${d.optString("name")}", 17, white, true))
+                val drinkHeader = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                addView(GlowIconView(this@MainActivity, "drink"), LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) })
+                drinkHeader.addView(label(d.optString("name"), 17, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(drinkHeader)
                 addView(label("السعر  •  ${money(d.optLong("pricePiasters"))}", 13, muted))
                 addView(button("✎  تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
                 addView(button("⌫  حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
@@ -497,21 +500,27 @@ class MainActivity : Activity() {
     }
 
     private fun section(text: String) {
-        val glyph = when {
-            text.contains("جلس") || text.contains("تشغيل") -> "◉"
-            text.contains("جهاز") || text.contains("شاشة") -> "▣"
-            text.contains("مشروب") -> "◈"
-            text.contains("إيراد") || text.contains("سجل") -> "▤"
-            else -> "✦"
+        val kind = when {
+            text.contains("جلس") || text.contains("تشغيل") -> "timer"
+            text.contains("جهاز") || text.contains("شاشة") -> "device"
+            text.contains("مشروب") -> "drink"
+            text.contains("إيراد") || text.contains("سجل") -> "stats"
+            else -> "invoice"
         }
-        content.addView(label("$glyph   $text", 17, white, true).apply {
-            setPadding(0, dp(14), 0, dp(9))
-        })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        row.addView(GlowIconView(this, kind), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+        row.addView(label(text, 17, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(row)
     }
     private fun card(build: LinearLayout.() -> Unit) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = shape(panel, 22).apply { setStroke(dp(1), Color.argb(105, 105, 93, 255)) }
+            background = shape(panel, 22).apply { setStroke(dp(1), Color.argb(135, 82, 115, 190)) }
             elevation = dp(7).toFloat()
         }
         box.build()
@@ -547,7 +556,7 @@ class MainActivity : Activity() {
         minHeight = dp(48)
         setPadding(dp(12), dp(7), dp(12), dp(7))
         elevation = dp(2).toFloat()
-        background = shape(visualColor, 14)
+        background = shape(visualColor, 14).apply { setStroke(dp(1), Color.argb(115, 225, 240, 255)) }
         setOnClickListener { action() }
     }
     private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
