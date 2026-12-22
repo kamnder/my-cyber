@@ -57,7 +57,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(12))
         }
-        listOf("⌂  الرئيسية" to "home", "▣  الأجهزة" to "devices", "◈  المشروبات" to "drinks", "▤  السجل" to "history")
+        listOf("⌂ الرئيسية" to "home", "◷ الجلسات" to "sessions", "▣ الأجهزة" to "devices", "◈ المشروبات" to "drinks", "▤ السجل" to "history")
             .forEach { (title, key) ->
                 val b = button(title, if (currentTab == key) accent else panel) { currentTab = key; render() }
                 nav.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
@@ -77,6 +77,7 @@ class MainActivity : Activity() {
         content.removeAllViews()
         when (currentTab) {
             "home" -> renderHome()
+            "sessions" -> renderSessions()
             "devices" -> renderDevices()
             "drinks" -> renderDrinks()
             else -> renderHistory()
@@ -144,6 +145,7 @@ class MainActivity : Activity() {
                 addView(label(session.deviceName, 18, white, true))
                 addView(label(if (session.endsAt == null) "جلسة مفتوحة" else "تنتهي: ${clock(session.endsAt)}", 13, muted))
                 addView(label("بدأت: ${clock(session.startedAt)}", 12, muted))
+                addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
                 addView(button("إنهاء الجلسة وإظلام الشاشة", panel) {
                     val result = store.finishSession(session.id)
                     if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return@button }
@@ -154,6 +156,83 @@ class MainActivity : Activity() {
                         runOnUiThread { toast(if (sent) "أُغلقت الجلسة وأُرسلت الشاشة السوداء." else "حُفظ الإنهاء محلياً؛ تعذّر تأكيد أمر الشاشة."); render() }
                     }
                 })
+            }
+        }
+    }
+
+    private fun renderSessions() {
+        section("إدارة الجلسات والمؤقّت")
+        val active = store.activeSessions()
+        if (active.isEmpty()) {
+            card { addView(label("لا توجد جلسات نشطة حالياً.", 14, muted)) }
+        }
+        active.forEach { session ->
+            card {
+                addView(label(session.deviceName, 18, white, true))
+                addView(label(if (session.endsAt == null) "جلسة مفتوحة • بلا موعد إغلاق" else "موعد الإغلاق: ${clock(session.endsAt)}", 13, orange))
+                addView(label("بداية الجلسة: ${clock(session.startedAt)}", 12, muted))
+                val gauge = SessionGaugeView(this@MainActivity).apply {
+                    showSession(session.deviceName, session.startedAt, session.endsAt)
+                }
+                addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
+                addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
+                addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
+                    finishSessionAndBlackout(session.id, session.deviceName)
+                })
+            }
+        }
+        section("سجل الجلسات")
+        val rows = parse(store.sessionsJson())
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            card {
+                addView(label(row.optString("deviceName"), 15, white, true))
+                addView(label(if (row.optString("status") == "active") "نشطة" else "منتهية", 12,
+                    if (row.optString("status") == "active") accent else muted))
+                if (row.has("endsAt")) addView(label("النهاية: ${clock(row.optLong("endsAt"))}", 12, muted))
+                if (row.has("amountPiasters")) addView(label("الفاتورة: ${money(row.optLong("amountPiasters"))}", 13, white))
+            }
+        }
+    }
+
+    private fun extendSessionDialog(sessionId: String) {
+        val minutes = field("عدد دقائق التمديد")
+        minutes.setText("30")
+        AlertDialog.Builder(this).setTitle("تمديد وقت الجلسة")
+            .setMessage("سيتم تحديث موعد الإغلاق تلقائياً، وتظل الشاشة ظاهرة حتى انتهاء الوقت الجديد.")
+            .setView(minutes).setNegativeButton("إلغاء", null)
+            .setPositiveButton("تمديد", null).create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val value = minutes.text.toString().toIntOrNull()
+                        if (value == null || value !in 1..1440) {
+                            toast("أدخل مدة من دقيقة إلى 1440 دقيقة."); return@setOnClickListener
+                        }
+                        runCatching {
+                            val end = store.extendSession(sessionId, value)
+                            SessionTimerService.start(this)
+                            dialog.dismiss()
+                            toast("تم تمديد الجلسة حتى ${clock(end)}.")
+                            render()
+                        }.onFailure { toast(it.message ?: "تعذر تمديد الجلسة.") }
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun finishSessionAndBlackout(sessionId: String, deviceName: String) {
+        val result = store.finishSession(sessionId)
+        if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return }
+        io.execute {
+            val sent = runCatching {
+                TvLocalClient.findByDeviceName(this@MainActivity, deviceName)?.let {
+                    TvLocalClient.command(it, "SET_BLACK")
+                }
+            }.isSuccess
+            runOnUiThread {
+                toast(if (sent) "انتهت الجلسة وأصبحت الشاشة سوداء." else "حُفظ الإنهاء؛ لكن تعذّر تأكيد أمر الشاشة.")
+                render()
             }
         }
     }
@@ -246,6 +325,7 @@ class MainActivity : Activity() {
             card {
                 addView(label(d.optString("name"), 17, white, true))
                 addView(label(money(d.optLong("pricePiasters")), 14, muted))
+                addView(button("تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
                 addView(button("حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
                 addView(button("تسجيل طلب", panel) { orderDialog(d.optString("id"), d.optString("name")) })
             }
@@ -264,6 +344,29 @@ class MainActivity : Activity() {
                         if (name.text.isBlank() || p == null || p < 0) { toast("أدخل الاسم والسعر بشكل صحيح."); return@setOnClickListener }
                         runCatching { store.addDrink(name.text.toString(), (p * 100).toLong()); dialog.dismiss(); render() }
                             .onFailure { toast(it.message ?: "تعذر الحفظ.") }
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun editDrinkDialog(id: String, currentName: String, currentPrice: Long) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = field("اسم المشروب").apply { setText(currentName) }
+        val price = field("السعر بالجنيه").apply { setText((currentPrice / 100.0).toString()) }
+        box.addView(name); box.addView(price)
+        AlertDialog.Builder(this).setTitle("تعديل المشروب").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ التعديل", null).create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val p = price.text.toString().toDoubleOrNull()
+                        if (name.text.isBlank() || p == null || p < 0) {
+                            toast("أدخل الاسم والسعر بشكل صحيح."); return@setOnClickListener
+                        }
+                        runCatching {
+                            store.updateDrink(id, name.text.toString(), (p * 100).toLong())
+                            dialog.dismiss(); toast("تم تحديث بيانات المشروب."); render()
+                        }.onFailure { toast(it.message ?: "تعذر تعديل المشروب.") }
                     }
                 }
                 dialog.show()
