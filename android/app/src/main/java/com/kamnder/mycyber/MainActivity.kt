@@ -127,7 +127,8 @@ class MainActivity : Activity() {
         multiMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
         modeRow.addView(singleMode); modeRow.addView(multiMode)
         updateModeButtons(singleMode, multiMode)
-        val minutes = field("مدة الجلسة بالدقائق (اتركها فارغة لجلسة مفتوحة)")
+        val minutes = field("مدة الجلسة بالدقائق (60 دقيقة افتراضياً)")
+        minutes.setText("60")
         val rate = field("حدد سعر الساعة بنفسك بالجنيه")
         card {
             addView(label("نوع اللعب", 13, muted)); addView(modeRow)
@@ -138,8 +139,8 @@ class MainActivity : Activity() {
                 val selected = device.selectedItem?.toString().orEmpty()
                 val duration = minutes.text.toString().trim().toIntOrNull()
                 val price = ((rate.text.toString().trim().toDoubleOrNull() ?: 0.0) * 100).toLong()
-                if (selected.isBlank() || price < 0 || (minutes.text.isNotBlank() && (duration == null || duration !in 1..1440))) {
-                    toast("راجع اسم الجهاز والمدة والسعر."); return@button
+                if (selected.isBlank() || rate.text.toString().isBlank() || price < 0 || (minutes.text.isNotBlank() && (duration == null || duration !in 1..1440))) {
+                    toast("اختر الشاشة واكتب السعر وتأكد من مدة الجلسة."); return@button
                 }
                 runCatching {
                     val session = store.startSession(selected, duration, price, selectedPlayMode)
@@ -343,7 +344,7 @@ class MainActivity : Activity() {
         for (i in 0 until drinks.length()) {
             val d = drinks.getJSONObject(i)
             card {
-                addView(label("♧  ${d.optString("name")}", 17, white, true))
+                addView(label("◌  ${d.optString("name")}", 17, white, true))
                 addView(label("السعر  •  ${money(d.optLong("pricePiasters"))}", 13, muted))
                 addView(button("✎  تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
                 addView(button("⌫  حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
