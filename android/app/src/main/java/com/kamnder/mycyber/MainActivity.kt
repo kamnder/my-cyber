@@ -30,7 +30,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildShell()
         render()
-        if (store.activeSessions().isNotEmpty()) SessionTimerService.start(this)
+        if (store.activeSessions().isNotEmpty()) SessionTimerService.start(this@MainActivity)
     }
 
     private fun buildShell() {
@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                 nav.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
             }
         root.addView(nav)
-        val scroll = ScrollView(this).apply { fillViewport = true }
+        val scroll = ScrollView(this).apply { setFillViewport(true) }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -114,7 +114,7 @@ class MainActivity : Activity() {
                     status.text = "تم حفظ الجلسة على الهاتف"
                     io.execute {
                         val result = runCatching {
-                            TvLocalClient.findByDeviceName(this, selected)?.let { TvLocalClient.command(it, "SET_ACTIVE") }
+                            TvLocalClient.findByDeviceName(this@MainActivity, selected)?.let { TvLocalClient.command(it, "SET_ACTIVE") }
                         }
                         runOnUiThread {
                             toast(if (result.isSuccess && result.getOrNull() != null) "بدأت الجلسة وتم إظهار الشاشة." else "بدأت الجلسة محلياً؛ تعذّر تأكيد أمر الشاشة.")
@@ -136,7 +136,7 @@ class MainActivity : Activity() {
                     if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return@button }
                     io.execute {
                         val sent = runCatching {
-                            TvLocalClient.findByDeviceName(this, session.deviceName)?.let { TvLocalClient.command(it, "SET_BLACK") }
+                            TvLocalClient.findByDeviceName(this@MainActivity, session.deviceName)?.let { TvLocalClient.command(it, "SET_BLACK") }
                         }.isSuccess
                         runOnUiThread { toast(if (sent) "أُغلقت الجلسة وأُرسلت الشاشة السوداء." else "حُفظ الإنهاء محلياً؛ تعذّر تأكيد أمر الشاشة."); render() }
                     }
