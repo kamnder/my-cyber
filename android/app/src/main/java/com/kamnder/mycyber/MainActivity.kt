@@ -81,9 +81,16 @@ class MainActivity : Activity() {
         section("لوحة التشغيل")
         val active = store.activeSessions()
         card {
-            addView(label("الجلسات النشطة", 14, muted))
-            addView(label(active.size.toString(), 34, white, true))
-            addView(label("المؤقّت يعمل بخدمة Android مستقلة عن الواجهة", 12, muted))
+            addView(label("مركز القيادة", 12, muted))
+            addView(label(if (active.isEmpty()) "لا توجد جلسة قيد التشغيل" else "الجلسة الحالية", 14, white, true))
+            val gauge = SessionGaugeView(this@MainActivity).apply {
+                showSession(active.firstOrNull()?.deviceName, active.firstOrNull()?.startedAt,
+                    active.firstOrNull()?.endsAt)
+            }
+            addView(gauge, LinearLayout.LayoutParams(-1, dp(226)))
+            addView(label("${active.size} جلسة نشطة  •  المؤقّت محلي على الهاتف", 12, muted).apply {
+                gravity = Gravity.CENTER
+            })
         }
         section("بدء جلسة")
         val devices = parse(store.devicesJson())
