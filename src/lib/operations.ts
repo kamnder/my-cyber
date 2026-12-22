@@ -60,14 +60,14 @@ export function summarizeLedger(records: LedgerRecord[]) {
     if (record.kind === "session_income") {
       summary.sessionIncome += amount;
       summary.cashSessionIncome += amount;
-    } else if (record.kind === "customer_charge") summary.sessionIncome += amount;
+    } else if (record.kind === "drink_sale") summary.drinkIncome += amount;\n    else if (record.kind === "customer_charge") summary.sessionIncome += amount;
     else if (record.kind === "customer_payment") summary.customerPayments += amount;
     else if (record.kind === "expense") summary.expenses += amount;
     else if (record.kind === "deposit") summary.deposits += amount;
     else if (record.kind === "withdrawal") summary.withdrawals += amount;
     else summary.adjustments += amount;
     return summary;
-  }, { sessionIncome: 0, cashSessionIncome: 0, customerPayments: 0, expenses: 0, deposits: 0, withdrawals: 0, adjustments: 0 });
+  }, { sessionIncome: 0, drinkIncome: 0, cashSessionIncome: 0, customerPayments: 0, expenses: 0, deposits: 0, withdrawals: 0, adjustments: 0 });
 }
 
 export function retainRecentTransactions<T extends { occurredAt: number }>(records: T[], now = Date.now()) {
