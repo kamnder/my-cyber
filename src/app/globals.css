@@ -56,3 +56,26 @@
 @keyframes controller-tile-drift{from{background-position:0 0}to{background-position:190px 133px}}
 .creator-name{color:#fff;letter-spacing:1.5px}
 .creator-contact{white-space:nowrap}
+
+
+/* MY CYBER timer system: large, high-contrast controls */
+.timer-session-card{border:1px solid #e7ebf2;border-radius:18px;padding:18px;margin:12px 0;background:linear-gradient(145deg,#fff 0%,#f8faff 100%);box-shadow:0 12px 30px rgba(26,39,67,.07);display:grid;gap:18px}
+.timer-session-head{display:flex;align-items:center;gap:12px;min-width:0}
+.timer-device-icon{width:54px;height:54px;flex-shrink:0;border-radius:16px;background:#eceaff;color:#6558e8;display:grid;place-items:center}
+.timer-device-meta{min-width:0;flex:1}.timer-device-meta b{display:block;font-size:16px;font-weight:900;color:#172033}.timer-device-meta small{display:block;font-size:11px;color:#8992a5;margin-top:4px}
+.timer-state{font-size:11px;font-weight:800;color:#12835e;background:#e6f7f0;border-radius:999px;padding:8px 11px;white-space:nowrap}
+.timer-state:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#20b982;margin-left:6px}
+.timer-state-expired{color:#bd3545;background:#fff0f1}.timer-state-expired:before{background:#dc4658}
+.timer-main{display:flex;align-items:center;justify-content:center;gap:clamp(18px,5vw,48px);padding:8px 0}
+.timer-ring{width:clamp(150px,22vw,190px);height:clamp(150px,22vw,190px);border-radius:50%;padding:10px;display:grid;place-items:center;flex-shrink:0;box-shadow:0 7px 24px rgba(32,185,130,.12)}
+.timer-ring-inner{width:100%;height:100%;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #edf0f5}
+.timer-ring-inner span{font-size:clamp(23px,4vw,32px);font-weight:900;letter-spacing:-1px;color:#172033;font-variant-numeric:tabular-nums;direction:ltr}
+.timer-ring-inner small{font-size:11px;color:#8992a5;margin-top:6px}
+.timer-metrics{display:grid;gap:13px;min-width:160px}
+.timer-metrics>div{display:grid;gap:3px}.timer-metrics small{font-size:10px;color:#8992a5}.timer-metrics strong{font-size:17px;color:#172033;font-weight:900}
+.timer-screen-state{font-size:12px!important;color:#12835e!important;display:flex;align-items:center;gap:7px}.timer-screen-state i{width:8px;height:8px;border-radius:50%;background:#20b982;box-shadow:0 0 0 4px #20b98220}
+.timer-actions{display:grid;grid-template-columns:minmax(115px,.7fr) minmax(180px,1.3fr);gap:10px}
+.timer-extend-btn,.timer-finish-btn{min-height:52px;border-radius:12px;font-size:14px;font-weight:900;border:0}
+.timer-extend-btn{background:#efedff;color:#5b50d4}.timer-finish-btn{background:#17243b;color:#fff;box-shadow:0 7px 18px #17243b22}
+.timer-extend-btn:disabled,.timer-finish-btn:disabled{opacity:.55;cursor:wait}
+@media(max-width:520px){.timer-session-card{padding:14px;gap:14px}.timer-session-head{flex-wrap:wrap}.timer-device-icon{width:46px;height:46px}.timer-device-meta b{font-size:14px}.timer-device-meta small{font-size:10px}.timer-state{margin-right:auto;font-size:10px}.timer-main{gap:14px;justify-content:space-between}.timer-ring{width:clamp(132px,40vw,160px);height:clamp(132px,40vw,160px);padding:8px}.timer-ring-inner span{font-size:22px}.timer-metrics{min-width:0;gap:10px}.timer-metrics strong{font-size:14px}.timer-metrics small{font-size:9px}.timer-actions{grid-template-columns:1fr}.timer-extend-btn,.timer-finish-btn{min-height:48px;font-size:13px}}
