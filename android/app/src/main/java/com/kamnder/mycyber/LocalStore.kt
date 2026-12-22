@@ -14,7 +14,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -110,6 +110,22 @@ class LocalStore private constructor(context: Context) :
         return rows
     }
 
+    fun extendSession(sessionId: String, minutes: Int): Long {
+        require(minutes in 1..1440) { "مدة التمديد من دقيقة إلى 24 ساعة." }
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        val currentEnd = db.query("sessions", arrayOf("ends_at"), "id=? AND status='active'",
+            arrayOf(sessionId), null, null, null).use { c ->
+            require(c.moveToFirst()) { "الجلسة غير نشطة." }
+            if (c.isNull(0)) null else c.getLong(0)
+        }
+        val newEnd = maxOf(currentEnd ?: now, now) + minutes * 60_000L
+        val changed = db.update("sessions", ContentValues().apply { put("ends_at", newEnd) },
+            "id=? AND status='active'", arrayOf(sessionId))
+        require(changed == 1) { "تعذر تحديث المؤقّت." }
+        return newEnd
+    }
+
     fun finishSession(sessionId: String, endedAt: Long = System.currentTimeMillis()): JSONObject? {
         val db = writableDatabase; db.beginTransaction()
         try {
@@ -152,6 +168,14 @@ class LocalStore private constructor(context: Context) :
             put("id", UUID.randomUUID().toString()); put("name", name.trim())
             put("price_piasters", pricePiasters); put("active", 1); put("created_at", System.currentTimeMillis())
         })
+    }
+
+    fun updateDrink(id: String, name: String, pricePiasters: Long) {
+        require(name.isNotBlank() && pricePiasters >= 0)
+        val changed = writableDatabase.update("drinks", ContentValues().apply {
+            put("name", name.trim()); put("price_piasters", pricePiasters)
+        }, "id=? AND active=1", arrayOf(id))
+        require(changed == 1) { "المشروب غير موجود." }
     }
 
     fun deleteDrink(id: String) {
