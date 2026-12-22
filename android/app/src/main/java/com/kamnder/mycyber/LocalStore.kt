@@ -10,11 +10,12 @@ import java.util.UUID
 
 data class LocalSession(
     val id: String, val deviceName: String, val startedAt: Long,
-    val endsAt: Long?, val hourlyRatePiasters: Long, val status: String
+    val endsAt: Long?, val hourlyRatePiasters: Long, val status: String,
+    val playMode: String = "single"
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -24,7 +25,8 @@ class LocalStore private constructor(context: Context) :
         db.execSQL("""CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY NOT NULL, device_name TEXT NOT NULL, started_at INTEGER NOT NULL,
             ends_at INTEGER, hourly_rate_piasters INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'active', ended_at INTEGER, amount_piasters INTEGER)""")
+            status TEXT NOT NULL DEFAULT 'active', ended_at INTEGER, amount_piasters INTEGER,
+            play_mode TEXT NOT NULL DEFAULT 'single')""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS devices (
             id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL,
             hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
@@ -53,6 +55,7 @@ class LocalStore private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migration: preserve all existing sessions, devices and ledger rows.
         createCoreTables(db)
+        if (oldVersion < 4) db.execSQL("ALTER TABLE sessions ADD COLUMN play_mode TEXT NOT NULL DEFAULT 'single'")
     }
 
     fun upsertDevice(name: String, type: String, rate: Long = 0L) {
@@ -82,16 +85,17 @@ class LocalStore private constructor(context: Context) :
         return out.toString()
     }
 
-    fun startSession(deviceName: String, durationMinutes: Int?, hourlyRatePiasters: Long): LocalSession {
+    fun startSession(deviceName: String, durationMinutes: Int?, hourlyRatePiasters: Long, playMode: String = "single"): LocalSession {
         require(deviceName.isNotBlank()); require(hourlyRatePiasters >= 0)
+        require(playMode == "single" || playMode == "multi")
         require(durationMinutes == null || durationMinutes in 1..1440)
         val now = System.currentTimeMillis()
         val row = LocalSession(UUID.randomUUID().toString(), deviceName, now,
-            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active")
+            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active", playMode)
         writableDatabase.insertOrThrow("sessions", null, ContentValues().apply {
             put("id", row.id); put("device_name", row.deviceName); put("started_at", row.startedAt)
             if (row.endsAt == null) putNull("ends_at") else put("ends_at", row.endsAt)
-            put("hourly_rate_piasters", row.hourlyRatePiasters); put("status", row.status)
+            put("hourly_rate_piasters", row.hourlyRatePiasters); put("status", row.status); put("play_mode", row.playMode)
         })
         return row
     }
@@ -105,7 +109,8 @@ class LocalStore private constructor(context: Context) :
                 c.getLong(c.getColumnIndexOrThrow("started_at")),
                 if (c.isNull(c.getColumnIndexOrThrow("ends_at"))) null else c.getLong(c.getColumnIndexOrThrow("ends_at")),
                 c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")),
-                c.getString(c.getColumnIndexOrThrow("status")))
+                c.getString(c.getColumnIndexOrThrow("status")),
+                c.getString(c.getColumnIndexOrThrow("play_mode")))
         }
         return rows
     }
@@ -231,6 +236,7 @@ class LocalStore private constructor(context: Context) :
                     .put("deviceName", c.getString(c.getColumnIndexOrThrow("device_name")))
                     .put("startedAt", c.getLong(c.getColumnIndexOrThrow("started_at")))
                     .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")))
+                    .put("playMode", c.getString(c.getColumnIndexOrThrow("play_mode")))
                     .put("status", c.getString(c.getColumnIndexOrThrow("status")))
                 val end = c.getColumnIndexOrThrow("ends_at"); val amount = c.getColumnIndexOrThrow("amount_piasters")
                 if (!c.isNull(end)) item.put("endsAt", c.getLong(end))
