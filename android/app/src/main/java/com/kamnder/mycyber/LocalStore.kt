@@ -9,60 +9,85 @@ import org.json.JSONObject
 import java.util.UUID
 
 data class LocalSession(
-    val id: String,
-    val deviceName: String,
-    val startedAt: Long,
-    val endsAt: Long?,
-    val hourlyRatePiasters: Long,
-    val status: String
+    val id: String, val deviceName: String, val startedAt: Long,
+    val endsAt: Long?, val hourlyRatePiasters: Long, val status: String
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE sessions (
-            id TEXT PRIMARY KEY NOT NULL,
-            device_name TEXT NOT NULL,
-            started_at INTEGER NOT NULL,
-            ends_at INTEGER,
-            hourly_rate_piasters INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'active',
-            ended_at INTEGER,
-            amount_piasters INTEGER
-        )""")
-        db.execSQL("""CREATE TABLE devices (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL UNIQUE,
-            type TEXT NOT NULL,
-            hourly_rate_piasters INTEGER NOT NULL DEFAULT 0,
-            created_at INTEGER NOT NULL
-        )""")
-        db.execSQL("""CREATE TABLE ledger (
-            id TEXT PRIMARY KEY NOT NULL,
-            session_id TEXT,
-            kind TEXT NOT NULL,
-            amount_piasters INTEGER NOT NULL,
-            occurred_at INTEGER NOT NULL,
-            description TEXT NOT NULL
-        )""")
-        db.execSQL("CREATE INDEX sessions_status_end ON sessions(status, ends_at)")
-        db.execSQL("CREATE INDEX ledger_occurred_at ON ledger(occurred_at)")
+        createCoreTables(db)
+    }
+
+    private fun createCoreTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY NOT NULL, device_name TEXT NOT NULL, started_at INTEGER NOT NULL,
+            ends_at INTEGER, hourly_rate_piasters INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active', ended_at INTEGER, amount_piasters INTEGER)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS devices (
+            id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL,
+            hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS ledger (
+            id TEXT PRIMARY KEY NOT NULL, session_id TEXT, kind TEXT NOT NULL,
+            amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, description TEXT NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS drinks (
+            id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE,
+            price_piasters INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS drink_orders (
+            id TEXT PRIMARY KEY NOT NULL, drink_id TEXT, drink_name TEXT NOT NULL,
+            quantity INTEGER NOT NULL, unit_price_piasters INTEGER NOT NULL,
+            total_piasters INTEGER NOT NULL, session_id TEXT, occurred_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS shop_profile (
+            id INTEGER PRIMARY KEY CHECK(id=1), shop_name TEXT NOT NULL DEFAULT 'MY CYBER',
+            currency TEXT NOT NULL DEFAULT 'EGP')""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS sessions_status_end ON sessions(status, ends_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS ledger_occurred_at ON ledger(occurred_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS drink_orders_session ON drink_orders(session_id)")
+        db.execSQL("INSERT OR IGNORE INTO shop_profile(id,shop_name,currency) VALUES(1,'MY CYBER','EGP')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema upgrades are additive and must preserve shop records.
+        // Additive migration: preserve all existing sessions, devices and ledger rows.
+        createCoreTables(db)
+    }
+
+    fun upsertDevice(name: String, type: String, rate: Long = 0L) {
+        require(name.isNotBlank() && rate >= 0)
+        writableDatabase.insertWithOnConflict("devices", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("name", name.trim())
+            put("type", type); put("hourly_rate_piasters", rate); put("created_at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deleteDevice(name: String) {
+        val active = readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM sessions WHERE device_name=? AND status='active'", arrayOf(name)
+        ).use { it.moveToFirst(); it.getInt(0) }
+        require(active == 0) { "لا يمكن حذف جهاز لديه جلسة نشطة." }
+        writableDatabase.delete("devices", "name=?", arrayOf(name))
+    }
+
+    fun devicesJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("devices", null, null, null, null, null, "name ASC").use { c ->
+            while (c.moveToNext()) out.put(JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
+                .put("name", c.getString(c.getColumnIndexOrThrow("name")))
+                .put("type", c.getString(c.getColumnIndexOrThrow("type")))
+                .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters"))))
+        }
+        return out.toString()
     }
 
     fun startSession(deviceName: String, durationMinutes: Int?, hourlyRatePiasters: Long): LocalSession {
-        require(deviceName.isNotBlank())
-        require(hourlyRatePiasters >= 0)
+        require(deviceName.isNotBlank()); require(hourlyRatePiasters >= 0)
         require(durationMinutes == null || durationMinutes in 1..1440)
         val now = System.currentTimeMillis()
-        val row = LocalSession(
-            UUID.randomUUID().toString(), deviceName, now,
-            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active"
-        )
+        val row = LocalSession(UUID.randomUUID().toString(), deviceName, now,
+            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active")
         writableDatabase.insertOrThrow("sessions", null, ContentValues().apply {
             put("id", row.id); put("device_name", row.deviceName); put("started_at", row.startedAt)
             if (row.endsAt == null) putNull("ends_at") else put("ends_at", row.endsAt)
@@ -74,72 +99,127 @@ class LocalStore private constructor(context: Context) :
     fun activeSessions(): List<LocalSession> {
         val rows = mutableListOf<LocalSession>()
         readableDatabase.query("sessions", null, "status = ?", arrayOf("active"),
-            null, null, "started_at ASC").use { cursor ->
-            while (cursor.moveToNext()) rows += LocalSession(
-                cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                cursor.getString(cursor.getColumnIndexOrThrow("device_name")),
-                cursor.getLong(cursor.getColumnIndexOrThrow("started_at")),
-                if (cursor.isNull(cursor.getColumnIndexOrThrow("ends_at"))) null else cursor.getLong(cursor.getColumnIndexOrThrow("ends_at")),
-                cursor.getLong(cursor.getColumnIndexOrThrow("hourly_rate_piasters")),
-                cursor.getString(cursor.getColumnIndexOrThrow("status"))
-            )
+            null, null, "started_at ASC").use { c ->
+            while (c.moveToNext()) rows += LocalSession(
+                c.getString(c.getColumnIndexOrThrow("id")), c.getString(c.getColumnIndexOrThrow("device_name")),
+                c.getLong(c.getColumnIndexOrThrow("started_at")),
+                if (c.isNull(c.getColumnIndexOrThrow("ends_at"))) null else c.getLong(c.getColumnIndexOrThrow("ends_at")),
+                c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")),
+                c.getString(c.getColumnIndexOrThrow("status")))
         }
         return rows
     }
 
     fun finishSession(sessionId: String, endedAt: Long = System.currentTimeMillis()): JSONObject? {
-        val db = writableDatabase
-        db.beginTransaction()
+        val db = writableDatabase; db.beginTransaction()
         try {
-            val session = db.query("sessions", null, "id = ? AND status = 'active'",
-                arrayOf(sessionId), null, null, null).use { cursor ->
-                if (!cursor.moveToFirst()) return null
-                LocalSession(
-                    cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                    cursor.getString(cursor.getColumnIndexOrThrow("device_name")),
-                    cursor.getLong(cursor.getColumnIndexOrThrow("started_at")),
-                    if (cursor.isNull(cursor.getColumnIndexOrThrow("ends_at"))) null else cursor.getLong(cursor.getColumnIndexOrThrow("ends_at")),
-                    cursor.getLong(cursor.getColumnIndexOrThrow("hourly_rate_piasters")),
-                    cursor.getString(cursor.getColumnIndexOrThrow("status"))
-                )
+            val session = db.query("sessions", null, "id=? AND status='active'", arrayOf(sessionId),
+                null, null, null).use { c ->
+                if (!c.moveToFirst()) return null
+                LocalSession(c.getString(c.getColumnIndexOrThrow("id")),
+                    c.getString(c.getColumnIndexOrThrow("device_name")),
+                    c.getLong(c.getColumnIndexOrThrow("started_at")),
+                    if (c.isNull(c.getColumnIndexOrThrow("ends_at"))) null else c.getLong(c.getColumnIndexOrThrow("ends_at")),
+                    c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")),
+                    c.getString(c.getColumnIndexOrThrow("status")))
             }
             val boundedEnd = session.endsAt?.coerceAtMost(endedAt) ?: endedAt
             val elapsed = (boundedEnd - session.startedAt).coerceAtLeast(0L)
-            val amount = (session.hourlyRatePiasters * elapsed / 3_600_000L)
+            val sessionAmount = session.hourlyRatePiasters * elapsed / 3_600_000L
+            val drinkAmount = db.rawQuery("SELECT COALESCE(SUM(total_piasters),0) FROM drink_orders WHERE session_id=?",
+                arrayOf(sessionId)).use { it.moveToFirst(); it.getLong(0) }
+            val total = sessionAmount + drinkAmount
             val changed = db.update("sessions", ContentValues().apply {
-                put("status", "finished"); put("ended_at", boundedEnd); put("amount_piasters", amount)
-            }, "id = ? AND status = 'active'", arrayOf(sessionId))
+                put("status", "finished"); put("ended_at", boundedEnd); put("amount_piasters", total)
+            }, "id=? AND status='active'", arrayOf(sessionId))
             if (changed != 1) return null
             db.insertOrThrow("ledger", null, ContentValues().apply {
                 put("id", UUID.randomUUID().toString()); put("session_id", sessionId)
-                put("kind", "session_income"); put("amount_piasters", amount)
+                put("kind", "session_income"); put("amount_piasters", sessionAmount)
                 put("occurred_at", boundedEnd); put("description", "جلسة ${session.deviceName}")
             })
             db.setTransactionSuccessful()
             return JSONObject().put("id", session.id).put("deviceName", session.deviceName)
                 .put("startedAt", session.startedAt).put("endedAt", boundedEnd)
-                .put("amountPiasters", amount).put("status", "finished")
+                .put("sessionAmountPiasters", sessionAmount).put("drinkAmountPiasters", drinkAmount)
+                .put("amountPiasters", total).put("status", "finished")
+        } finally { db.endTransaction() }
+    }
+
+    fun addDrink(name: String, pricePiasters: Long) {
+        require(name.isNotBlank() && pricePiasters >= 0)
+        writableDatabase.insertOrThrow("drinks", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("name", name.trim())
+            put("price_piasters", pricePiasters); put("active", 1); put("created_at", System.currentTimeMillis())
+        })
+    }
+
+    fun deleteDrink(id: String) { writableDatabase.update("drinks", ContentValues().put("active", 0), "id=?", arrayOf(id)) }
+
+    fun drinksJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("drinks", null, "active=1", null, null, null, "name ASC").use { c ->
+            while (c.moveToNext()) out.put(JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
+                .put("name", c.getString(c.getColumnIndexOrThrow("name")))
+                .put("pricePiasters", c.getLong(c.getColumnIndexOrThrow("price_piasters"))))
+        }
+        return out.toString()
+    }
+
+    fun orderDrink(drinkId: String, quantity: Int, sessionId: String?): Long {
+        require(quantity in 1..99)
+        val db = writableDatabase; db.beginTransaction()
+        try {
+            val drink = db.query("drinks", null, "id=? AND active=1", arrayOf(drinkId), null, null, null).use { c ->
+                if (!c.moveToFirst()) throw IllegalArgumentException("المشروب غير موجود.")
+                c.getString(c.getColumnIndexOrThrow("name")) to c.getLong(c.getColumnIndexOrThrow("price_piasters"))
+            }
+            if (sessionId != null) {
+                val active = db.rawQuery("SELECT COUNT(*) FROM sessions WHERE id=? AND status='active'",
+                    arrayOf(sessionId)).use { it.moveToFirst(); it.getInt(0) }
+                require(active == 1) { "الجلسة المحددة غير نشطة." }
+            }
+            val total = drink.second * quantity
+            val now = System.currentTimeMillis()
+            db.insertOrThrow("drink_orders", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); put("drink_id", drinkId); put("drink_name", drink.first)
+                put("quantity", quantity); put("unit_price_piasters", drink.second)
+                put("total_piasters", total); if (sessionId == null) putNull("session_id") else put("session_id", sessionId)
+                put("occurred_at", now)
+            })
+            db.insertOrThrow("ledger", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); if (sessionId == null) putNull("session_id") else put("session_id", sessionId)
+                put("kind", "drink_sale"); put("amount_piasters", total); put("occurred_at", now)
+                put("description", "${drink.first} × $quantity")
+            })
+            db.setTransactionSuccessful(); return total
         } finally { db.endTransaction() }
     }
 
     fun sessionsJson(): String {
         val array = JSONArray()
-        readableDatabase.query("sessions", null, null, null, null, null, "started_at DESC", "200").use { cursor ->
-            while (cursor.moveToNext()) {
-                val item = JSONObject()
-                    .put("id", cursor.getString(cursor.getColumnIndexOrThrow("id")))
-                    .put("deviceName", cursor.getString(cursor.getColumnIndexOrThrow("device_name")))
-                    .put("startedAt", cursor.getLong(cursor.getColumnIndexOrThrow("started_at")))
-                    .put("hourlyRatePiasters", cursor.getLong(cursor.getColumnIndexOrThrow("hourly_rate_piasters")))
-                    .put("status", cursor.getString(cursor.getColumnIndexOrThrow("status")))
-                val endIndex = cursor.getColumnIndexOrThrow("ends_at")
-                val amountIndex = cursor.getColumnIndexOrThrow("amount_piasters")
-                if (!cursor.isNull(endIndex)) item.put("endsAt", cursor.getLong(endIndex))
-                if (!cursor.isNull(amountIndex)) item.put("amountPiasters", cursor.getLong(amountIndex))
+        readableDatabase.query("sessions", null, null, null, null, null, "started_at DESC", "200").use { c ->
+            while (c.moveToNext()) {
+                val item = JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
+                    .put("deviceName", c.getString(c.getColumnIndexOrThrow("device_name")))
+                    .put("startedAt", c.getLong(c.getColumnIndexOrThrow("started_at")))
+                    .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")))
+                    .put("status", c.getString(c.getColumnIndexOrThrow("status")))
+                val end = c.getColumnIndexOrThrow("ends_at"); val amount = c.getColumnIndexOrThrow("amount_piasters")
+                if (!c.isNull(end)) item.put("endsAt", c.getLong(end))
+                if (!c.isNull(amount)) item.put("amountPiasters", c.getLong(amount))
                 array.put(item)
             }
         }
         return array.toString()
+    }
+
+    fun financeJson(): String {
+        val db = readableDatabase
+        fun sum(kind: String): Long = db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM ledger WHERE kind=?",
+            arrayOf(kind)).use { it.moveToFirst(); it.getLong(0) }
+        return JSONObject().put("sessionIncome", sum("session_income"))
+            .put("drinkIncome", sum("drink_sale")).toString()
     }
 
     companion object {
