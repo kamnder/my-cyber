@@ -7,11 +7,10 @@ import { CupSoda, Minus, Plus, ShoppingCart, Trash2, Pencil, Receipt, Coffee } f
 import type { SessionRecord } from "@/lib/operations";
 import { formatEgp } from "@/lib/operations";
 
-type Drink = { id: string; name: string; pricePiasters: number; active?: boolean };
+type Drink = { id: string; name: string; pricePiasters: number; active?: boolean; createdAt?: number };
 type Props = { db: Firestore; shopId: string; userId: string; sessions: SessionRecord[]; onSaleSaved?: () => void };
 
-export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) {
-  const [sessions, setSessions] = useState<SessionRecord[]>([]);
+export default function DrinksPanel({ db, shopId, userId, sessions, onSaleSaved }: Props) {
   const [drinks, setDrinks] = useState<Drink[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -23,7 +22,7 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
   const [sessionId, setSessionId] = useState("");
   const [message, setMessage] = useState("");
 
-  const drinksPath = useMemo(() => collection(db, "shops", shopId, "drinks"), [db, shopId]);
+  const shopRef = useMemo(() => doc(db, "shops", shopId), [db, shopId]);
   const activeSessions = useMemo(() => sessions.filter(session => session.status === "active"), [sessions]);
   const selected = drinks.find(drink => drink.id === selectedId);
   const total = selected ? selected.pricePiasters * quantity : 0;
@@ -31,12 +30,14 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
   const loadDrinks = useCallback(async () => {
     setLoading(true);
     try {
-      const snapshot = await getDocs(drinksPath);
-      setDrinks(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as Drink)).filter(item => item.active !== false).sort((a,b) => a.name.localeCompare(b.name, "ar")));
+      const snapshot = await getDoc(shopRef);
+      const savedMenu = snapshot.exists() ? snapshot.data().drinksMenu : [];
+      const menu = Array.isArray(savedMenu) ? savedMenu as Drink[] : [];
+      setDrinks(menu.filter(item => item.active !== false).sort((a, b) => a.name.localeCompare(b.name, "ar")));
     } catch (error) {
       setMessage("تعذر تحميل قائمة المشروبات: " + (error instanceof Error ? error.message : "خطأ"));
     } finally { setLoading(false); }
-  }, [db, shopId]);
+  }, [shopRef]);
 
   useEffect(() => { void loadDrinks(); }, [loadDrinks]);
 
@@ -49,8 +50,12 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
     }
     setBusy(true); setMessage("");
     try {
-      const created = await addDoc(drinksPath, { name: cleanName, pricePiasters: amount, active: true, createdBy: userId, createdAt: serverTimestamp() });
-      setDrinks(current => [...current, { id: created.id, name: cleanName, pricePiasters: amount, active: true }].sort((a,b) => a.name.localeCompare(b.name, "ar")));
+      const snapshot = await getDoc(shopRef);
+      if (!snapshot.exists()) throw new Error("بيانات المحل غير موجودة.");
+      const currentMenu = Array.isArray(snapshot.data().drinksMenu) ? snapshot.data().drinksMenu as Drink[] : [];
+      const created: Drink = { id: doc(collection(db, "shops", shopId, "transactions")).id, name: cleanName, pricePiasters: amount, active: true, createdAt: Date.now() };
+      await updateDoc(shopRef, { drinksMenu: [...currentMenu, created] });
+      setDrinks(current => [...current, created].sort((a, b) => a.name.localeCompare(b.name, "ar")));
       setName(""); setPrice("10"); setShowAdd(false);
       setMessage("تمت إضافة المشروب وسعره إلى القائمة.");
     } catch (error) { setMessage("تعذرت إضافة المشروب: " + (error instanceof Error ? error.message : "خطأ")); }
@@ -64,8 +69,12 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
     if (!Number.isSafeInteger(amount) || amount <= 0) { setMessage("السعر غير صحيح."); return; }
     setBusy(true);
     try {
-      await updateDoc(doc(db, "shops", shopId, "drinks", drink.id), { pricePiasters: amount, updatedAt: serverTimestamp() });
-      setDrinks(current => current.map(item => item.id === drink.id ? { ...item, pricePiasters: amount } : item));
+      const snapshot = await getDoc(shopRef);
+      if (!snapshot.exists()) throw new Error("بيانات المحل غير موجودة.");
+      const currentMenu = Array.isArray(snapshot.data().drinksMenu) ? snapshot.data().drinksMenu as Drink[] : [];
+      const updatedMenu = currentMenu.map(item => item.id === drink.id ? { ...item, pricePiasters: amount } : item);
+      await updateDoc(shopRef, { drinksMenu: updatedMenu });
+      setDrinks(updatedMenu.filter(item => item.active !== false));
       setMessage("تم تحديث سعر المشروب.");
     } catch (error) { setMessage("تعذر تحديث السعر: " + (error instanceof Error ? error.message : "خطأ")); }
     finally { setBusy(false); }
@@ -75,8 +84,12 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
     if (!window.confirm(`حذف ${drink.name} من قائمة المشروبات؟`)) return;
     setBusy(true);
     try {
-      await deleteDoc(doc(db, "shops", shopId, "drinks", drink.id));
-      setDrinks(current => current.filter(item => item.id !== drink.id));
+      const snapshot = await getDoc(shopRef);
+      if (!snapshot.exists()) throw new Error("بيانات المحل غير موجودة.");
+      const currentMenu = Array.isArray(snapshot.data().drinksMenu) ? snapshot.data().drinksMenu as Drink[] : [];
+      const updatedMenu = currentMenu.filter(item => item.id !== drink.id);
+      await updateDoc(shopRef, { drinksMenu: updatedMenu });
+      setDrinks(updatedMenu);
       if (selectedId === drink.id) setSelectedId("");
       setMessage("تم حذف المشروب من القائمة. الطلبات السابقة تبقى في السجل.");
     } catch (error) { setMessage("تعذر حذف المشروب: " + (error instanceof Error ? error.message : "خطأ")); }
