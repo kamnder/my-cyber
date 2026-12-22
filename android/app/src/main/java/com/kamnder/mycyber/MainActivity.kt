@@ -110,7 +110,7 @@ class MainActivity : Activity() {
                 }
                 runCatching {
                     val session = store.startSession(selected, duration, price)
-                    SessionTimerService.start(this)
+                    SessionTimerService.start(this@MainActivity)
                     status.text = "تم حفظ الجلسة على الهاتف"
                     io.execute {
                         val result = runCatching {
