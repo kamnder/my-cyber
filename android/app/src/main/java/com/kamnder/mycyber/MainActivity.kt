@@ -323,7 +323,7 @@ class MainActivity : Activity() {
     }
     private fun field(hintText: String) = EditText(this).apply {
         hint = hintText; setHintTextColor(muted); setTextColor(white); textSize = 14f
-        singleLine = true; setPadding(dp(10), dp(8), dp(10), dp(8))
+        setSingleLine(true); setPadding(dp(10), dp(8), dp(10), dp(8))
         background = shape(Color.rgb(38, 44, 51), 10)
     }
     private fun button(text: String, color: Int, action: () -> Unit) = Button(this).apply {
