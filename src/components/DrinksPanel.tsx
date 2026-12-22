@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { addDoc, collection, deleteDoc, doc, getDocs, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
 import { CupSoda, Minus, Plus, ShoppingCart, Trash2, Pencil, Receipt, Coffee } from "lucide-react";
 import type { SessionRecord } from "@/lib/operations";
 import { formatEgp } from "@/lib/operations";
 
 type Drink = { id: string; name: string; pricePiasters: number; active?: boolean };
-type Props = { db: Firestore; shopId: string; userId: string; onSaleSaved?: () => void };
+type Props = { db: Firestore; shopId: string; userId: string; sessions: SessionRecord[]; onSaleSaved?: () => void };
 
 export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
@@ -31,16 +31,12 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
   const loadDrinks = useCallback(async () => {
     setLoading(true);
     try {
-      const [snapshot, sessionSnapshot] = await Promise.all([
-        getDocs(drinksPath),
-        getDocs(query(collection(db, "shops", shopId, "sessions"), where("status", "==", "active")))
-      ]);
+      const snapshot = await getDocs(drinksPath);
       setDrinks(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as Drink)).filter(item => item.active !== false).sort((a,b) => a.name.localeCompare(b.name, "ar")));
-      setSessions(sessionSnapshot.docs.map(item => ({ id: item.id, ...item.data() } as SessionRecord)));
     } catch (error) {
       setMessage("تعذر تحميل قائمة المشروبات: " + (error instanceof Error ? error.message : "خطأ"));
     } finally { setLoading(false); }
-  }, [db, drinksPath, shopId]);
+  }, [drinksPath]);
 
   useEffect(() => { void loadDrinks(); }, [loadDrinks]);
 
