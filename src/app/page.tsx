@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown,
+  Activity, AlertCircle, Bell, CalendarDays, Check, ChevronDown, CupSoda,
   Clock3, Gamepad2, LayoutDashboard, LogOut, Menu, Monitor, MoreHorizontal,
   Plus, Search, ShieldCheck, SlidersHorizontal, MessageCircle, Trash2,
   Wallet, X
@@ -22,7 +22,7 @@ type DbDevice = { id: string; name: string; deviceType: DeviceType; status?: "av
 const navItems = [
   { label: "لوحة التحكم", icon: LayoutDashboard, target: "dashboard", active: true },
   { label: "الأجهزة والجلسات", icon: Gamepad2, target: "devices" },
-  { label: "حسابات المحل", icon: Wallet, target: "operations" },
+  { label: "حسابات المحل", icon: Wallet, target: "operations" },\n  { label: "المشروبات", icon: CupSoda, target: "drinks" },
   { label: "الفواتير والسجل", icon: Activity, target: "operations" },
   { label: "بيانات المحل", icon: SlidersHorizontal, target: "shop-settings" }
 ];
