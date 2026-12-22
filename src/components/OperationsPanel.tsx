@@ -7,7 +7,7 @@ import type { Firestore } from "firebase/firestore";
 import { Activity, BellRing, Clock3, Plus, Printer, Wallet } from "lucide-react";
 import { calculateSessionAmount, formatDuration, formatEgp, getSessionRemainingMs, retainRecentTransactions, summarizeLedger, type LedgerRecord, type SessionRecord } from "@/lib/operations";
 import { playSessionAlarm, prepareSessionAlarm } from "@/lib/alarm";
-import { readCachedSnapshot, writeCachedSnapshot } from "@/lib/local-cache";
+import { readCachedSnapshot, writeCachedSnapshot } from "@/lib/local-cache";\nimport DrinksPanel from "@/components/DrinksPanel";
 
 type DeviceOption = { id: string; name: string; rate: number; status: string };
 type Props = {
@@ -103,8 +103,8 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
   }, [sessions, tick, busy]);
 
   const summary = useMemo(() => summarizeLedger(ledger), [ledger]);
-  const netProfit = summary.sessionIncome - summary.expenses;
-  const cashBalance = summary.cashSessionIncome + summary.deposits - summary.withdrawals - summary.expenses;
+  const netProfit = summary.sessionIncome + summary.drinkIncome - summary.expenses;
+  const cashBalance = summary.cashSessionIncome + summary.drinkIncome + summary.deposits - summary.withdrawals - summary.expenses;
   const dailyBars = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, index) => {
       const date = new Date();
@@ -119,7 +119,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
       const day = byDay.get(key);
       if (!day) return;
       if (record.kind === "expense") day.expenses += record.amountPiasters;
-      else if (record.kind === "session_income" || record.kind === "customer_charge") day.income += record.amountPiasters;
+      else if (record.kind === "session_income" || record.kind === "drink_sale" || record.kind === "customer_charge") day.income += record.amountPiasters;
     });
     return days;
   }, [ledger, tick]);
@@ -306,11 +306,11 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
               <span className={expired ? "timer-state timer-state-expired" : "timer-state"}>{expired ? "انتهى الوقت" : "قيد التشغيل"}</span>
             </div>
             <div className="timer-main">
-              <div className="timer-ring" style={ringStyle}><div className="timer-ring-inner"><span>{remaining === null ? "∞" : expired ? "00:00" : formatDuration(remaining)}</span><small>{remaining === null ? "مفتوحة" : "الوقت المتبقي"}</small></div></div>
+              <DashboardGauge remaining={remaining} progress={progress} />
               <div className="timer-metrics">
                 <div><small>التكلفة الحالية</small><strong>{formatEgp(calculateSessionAmount(session, tick))}</strong></div>
                 <div><small>مدة الاستخدام</small><strong>{formatDuration(elapsed)}</strong></div>
-                <div><small>حالة الشاشة</small><strong className="timer-screen-state"><i/> متصلة محلياً</strong></div>
+                <div><small>حالة الشاشة</small><strong className="timer-screen-state">يُتحقق عند إرسال الأمر</strong></div>
               </div>
             </div>
             <div className="timer-actions">
