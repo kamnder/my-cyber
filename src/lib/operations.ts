@@ -1,6 +1,6 @@
 export type SessionMode = "open" | "timed";
 export type SessionStatus = "active" | "completed" | "cancelled";
-export type LedgerKind = "session_income" | "customer_charge" | "customer_payment" | "expense" | "deposit" | "withdrawal" | "adjustment";
+export type LedgerKind = "session_income" | "drink_sale" | "customer_charge" | "customer_payment" | "expense" | "deposit" | "withdrawal" | "adjustment";
 
 export type SessionRecord = {
   id: string;
