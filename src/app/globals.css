@@ -79,3 +79,63 @@
 .timer-extend-btn{background:#efedff;color:#5b50d4}.timer-finish-btn{background:#17243b;color:#fff;box-shadow:0 7px 18px #17243b22}
 .timer-extend-btn:disabled,.timer-finish-btn:disabled{opacity:.55;cursor:wait}
 @media(max-width:520px){.timer-session-card{padding:14px;gap:14px}.timer-session-head{flex-wrap:wrap}.timer-device-icon{width:46px;height:46px}.timer-device-meta b{font-size:14px}.timer-device-meta small{font-size:10px}.timer-state{margin-right:auto;font-size:10px}.timer-main{gap:14px;justify-content:space-between}.timer-ring{width:clamp(132px,40vw,160px);height:clamp(132px,40vw,160px);padding:8px}.timer-ring-inner span{font-size:22px}.timer-metrics{min-width:0;gap:10px}.timer-metrics strong{font-size:14px}.timer-metrics small{font-size:9px}.timer-actions{grid-template-columns:1fr}.timer-extend-btn,.timer-finish-btn{min-height:48px;font-size:13px}}
+
+
+/* Dashboard instrument-cluster timer */
+.timer-session-card{background:linear-gradient(145deg,#08172b 0%,#101f39 58%,#0b1427 100%);border:1px solid #263b5d;box-shadow:0 18px 42px #02081755;color:#f4f8ff}
+.timer-device-icon{background:#183252;color:#70d6ff}
+.timer-device-meta b,.timer-metrics strong{color:#f4f8ff}
+.timer-device-meta small,.timer-metrics small{color:#9db0ca}
+.timer-state{background:#103b35;color:#75e3bd}
+.timer-state-expired{background:#4a202b;color:#ff9aa7}
+.timer-main{gap:clamp(12px,3vw,34px)}
+.timer-gauge{position:relative;width:clamp(210px,29vw,270px);height:160px;flex:0 1 270px;min-width:0}
+.timer-gauge svg{display:block;width:100%;height:100%;overflow:visible}
+.timer-gauge-track,.timer-gauge-progress{fill:none;stroke-width:11;stroke-linecap:round}
+.timer-gauge-track{stroke:#263b58}
+.timer-gauge-progress{stroke:#39d6a0;filter:drop-shadow(0 0 5px #39d6a066)}
+.timer-gauge-tick{stroke:#7890ae;stroke-width:2;stroke-linecap:round;opacity:.8}
+.timer-gauge-needle{stroke:#f8c96a;stroke-width:3.5;stroke-linecap:round;filter:drop-shadow(0 0 4px #f8c96a88)}
+.timer-gauge-hub{fill:#f8c96a;stroke:#fff2cf;stroke-width:2}
+.timer-gauge-reading{position:absolute;left:50%;top:69%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:1px;white-space:nowrap}
+.timer-gauge-reading strong{font-size:clamp(24px,4vw,34px);font-weight:900;letter-spacing:1px;color:#fff;font-variant-numeric:tabular-nums;direction:ltr;text-shadow:0 2px 15px #0008}
+.timer-gauge-reading small{font-size:10px;color:#9db0ca}
+.timer-metrics{min-width:150px}
+.timer-screen-state{color:#9db0ca!important;font-size:11px!important;display:block!important}
+.timer-actions{gap:12px}
+.timer-extend-btn{background:#1c3150;color:#a9baff;border:1px solid #344c73}
+.timer-finish-btn{background:linear-gradient(135deg,#d94355,#a91f3c);box-shadow:0 8px 20px #b92b4533}
+.finance-summary{grid-template-columns:repeat(5,minmax(0,1fr))}
+.drinks-panel{margin-top:20px;background:linear-gradient(145deg,#101d33,#0b1528);border:1px solid #263b5d;color:#f4f8ff}
+.drinks-panel .panel-heading h2,.drinks-panel .drinks-subheading,.drink-order-card h3{color:#f4f8ff}
+.drinks-panel .panel-heading p{color:#9db0ca}
+.drinks-panel .panel-heading h2{display:flex;align-items:center;gap:8px}
+.drinks-notice{margin-top:14px}
+.drinks-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(250px,.8fr);gap:16px;margin-top:18px}
+.drinks-subheading{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;margin-bottom:12px}
+.drinks-subheading span{margin-right:auto;color:#9db0ca;font-size:10px}
+.drink-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+.drink-card{border:1px solid #2b405f;background:#14243d;border-radius:13px;padding:10px;min-width:0}
+.drink-card-selected{border-color:#39d6a0;box-shadow:0 0 0 2px #39d6a022}
+.drink-pick{width:100%;display:grid;grid-template-columns:38px 1fr;align-items:center;gap:3px 9px;text-align:right;background:transparent;border:0;color:#f4f8ff;padding:2px}
+.drink-symbol{grid-row:span 2;width:38px;height:38px;border-radius:11px;background:#1e3858;color:#7fe0c2;display:grid;place-items:center}
+.drink-pick b{font-size:12px;overflow-wrap:anywhere}
+.drink-pick strong{font-size:12px;color:#7fe0c2}
+.drink-manage{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #2b405f;margin-top:10px;padding-top:8px}
+.drink-manage button{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:#a9baff;font-size:10px;padding:3px}
+.drink-manage button:last-child{color:#ff9aa7}
+.drink-order-card{display:grid;align-content:start;gap:11px;padding:15px;border:1px solid #2b405f;background:#14243d;border-radius:14px}
+.drink-order-card h3{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 3px}
+.drink-order-card label,.drink-add-form label{display:grid;gap:6px;color:#b5c3d8;font-size:10px;font-weight:700}
+.drink-order-card select,.drink-add-form input{width:100%;height:40px;border:1px solid #344b6b;border-radius:9px;background:#0d1a2e;color:#f4f8ff;padding:0 10px;font-size:11px;min-width:0}
+.quantity-control{display:flex;align-items:center;justify-content:center;gap:20px}
+.quantity-control button{width:36px;height:36px;border:1px solid #3a5375;border-radius:10px;background:#1d3553;color:#b9c9e2;display:grid;place-items:center}
+.quantity-control button:disabled{opacity:.35}
+.quantity-control strong{font-size:20px;min-width:30px;text-align:center;color:#fff}
+.drink-order-total{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid #2b405f;color:#b5c3d8;font-size:12px}
+.drink-order-total strong{font-size:20px;color:#7fe0c2}
+.drink-submit{width:100%;min-height:45px}
+.drink-add-form{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:12px;padding:14px;margin-top:15px;background:#14243d;border:1px solid #2b405f;border-radius:13px}
+.drink-add-form .primary-btn{min-height:40px;white-space:nowrap}
+@media(max-width:900px){.drinks-layout{grid-template-columns:1fr}.finance-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.timer-main{flex-direction:column;gap:8px}.timer-gauge{width:min(270px,100%);height:160px;flex-basis:160px}.timer-metrics{width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.timer-metrics>div{padding:9px;background:#14243d;border:1px solid #2b405f;border-radius:10px}.timer-metrics strong{font-size:12px}.timer-metrics small{font-size:9px}.finance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.drink-add-form{grid-template-columns:1fr}.drinks-panel .panel-heading{align-items:flex-start;gap:10px}.drinks-panel .panel-heading .primary-btn{padding:9px 10px;white-space:nowrap;font-size:10px}}
