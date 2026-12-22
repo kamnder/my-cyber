@@ -119,7 +119,7 @@ export default function DrinksPanel({ db, shopId, userId, sessions, onSaleSaved 
       else void write.catch(error => setMessage("تعذرت مزامنة الطلب: " + (error instanceof Error ? error.message : "خطأ")));
       setMessage(`${navigator.onLine ? "تم تسجيل الطلب" : "تم حفظ الطلب محلياً وسيُزامن لاحقاً"}: ${selected.name} × ${quantity} — ${formatEgp(orderTotal)}${linkedSession ? ` وربطه بجلسة ${linkedSession.deviceName}` : ""}.`);
       setQuantity(1); setSelectedId(""); setSessionId("");
-      await onSaleSaved?.();
+      if (onSaleSaved) await onSaleSaved().catch(() => undefined);
     } catch (error) { setMessage("تعذر تسجيل الطلب: " + (error instanceof Error ? error.message : "خطأ")); }
     finally { setBusy(false); }
   }
