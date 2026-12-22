@@ -154,7 +154,7 @@ class LocalStore private constructor(context: Context) :
         })
     }
 
-    fun deleteDrink(id: String) { writableDatabase.update("drinks", ContentValues().put("active", 0), "id=?", arrayOf(id)) }
+    fun deleteDrink(id: String) {\n        val values = ContentValues().apply { put("active", 0) }\n        writableDatabase.update("drinks", values, "id=?", arrayOf(id))\n    }
 
     fun drinksJson(): String {
         val out = JSONArray()
