@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, updateDoc } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
 import { CupSoda, Minus, Plus, ShoppingCart, Trash2, Pencil, Receipt, Coffee } from "lucide-react";
 import type { SessionRecord } from "@/lib/operations";
@@ -36,7 +36,7 @@ export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) 
     } catch (error) {
       setMessage("تعذر تحميل قائمة المشروبات: " + (error instanceof Error ? error.message : "خطأ"));
     } finally { setLoading(false); }
-  }, [drinksPath]);
+  }, [db, shopId]);
 
   useEffect(() => { void loadDrinks(); }, [loadDrinks]);
 
