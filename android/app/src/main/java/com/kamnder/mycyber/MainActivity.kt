@@ -22,13 +22,13 @@ class MainActivity : Activity() {
     private val navButtons = linkedMapOf<String, Button>()
     private var selectedPlayMode = "single"
 
-    private val bg = Color.rgb(12, 17, 26)
-    private val panel = Color.rgb(24, 33, 47)
-    private val muted = Color.rgb(153, 169, 188)
-    private val white = Color.rgb(238, 245, 255)
-    private val accent = Color.rgb(35, 199, 165)
-    private val blue = Color.rgb(76, 139, 245)
-    private val violet = Color.rgb(151, 112, 245)
+    private val bg = Color.rgb(10, 13, 28)
+    private val panel = Color.rgb(25, 30, 55)
+    private val muted = Color.rgb(173, 184, 211)
+    private val white = Color.rgb(248, 249, 255)
+    private val accent = Color.rgb(0, 224, 190)
+    private val blue = Color.rgb(55, 133, 255)
+    private val violet = Color.rgb(160, 105, 255)
     private val orange = Color.rgb(255, 177, 74)
     private val danger = Color.rgb(244, 92, 112)
 
@@ -111,7 +111,12 @@ class MainActivity : Activity() {
         section("بدء جلسة")
         val devices = parse(store.devicesJson())
         if (devices.length() == 0) {
-            card { addView(label("أضف شاشة من قسم الأجهزة أولاً.", 15, muted)) }
+            card {
+                addView(label("ابدأ بإضافة جهاز لعب", 17, white, true))
+                addView(label("يمكنك استخدام النظام بالكامل دون ربط أي شاشة. ربط MY CYBER TV اختياري.", 13, muted))
+                addView(button("＋ إضافة جهاز بدون شاشة", violet) { addLocalDeviceDialog() })
+                addView(button("ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
+            }
             return
         }
         val names = (0 until devices.length()).map { devices.getJSONObject(it).optString("name") }
@@ -261,9 +266,10 @@ class MainActivity : Activity() {
     private fun renderDevices() {
         section("الأجهزة والشاشات")
         card {
-            addView(label("اقتران شاشة ذكية", 18, white, true))
-            addView(label("الهاتف والشاشة يجب أن يكونا على شبكة Wi-Fi نفسها. لا يلزم اتصال إنترنت.", 13, muted))
-            addView(button("إضافة شاشة وربطها", accent) { pairingDialog() })
+            addView(label("إدارة الأجهزة", 18, white, true))
+            addView(label("أضف جهاز لعب عادي بدون شاشة، أو اربط شاشة ذكية عند الحاجة. الربط اختياري تماماً.", 13, muted))
+            addView(button("＋ إضافة جهاز عادي", violet) { addLocalDeviceDialog() })
+            addView(button("▣ ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
         }
         val paired = TvLocalClient.load(this)
         paired.forEach { tv ->
@@ -291,6 +297,36 @@ class MainActivity : Activity() {
                 })
             }
         }
+    }
+
+    private fun addLocalDeviceDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        val name = field("اسم الجهاز (مثلاً PS4 1)")
+        val types = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("PlayStation 4", "PlayStation 5", "جهاز آخر"))
+        }
+        box.addView(label("اسم الجهاز", 13, muted)); box.addView(name)
+        box.addView(label("نوع الجهاز", 13, muted)); box.addView(types)
+        val dialog = AlertDialog.Builder(this).setTitle("إضافة جهاز للمحل").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("إضافة الجهاز", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val n = name.text.toString().trim()
+                if (n.isBlank()) { toast("اكتب اسم الجهاز أولاً."); return@setOnClickListener }
+                val kind = types.selectedItem?.toString() ?: "جهاز"
+                runCatching {
+                    store.upsertDevice(n, kind)
+                    dialog.dismiss()
+                    toast("تمت إضافة الجهاز محلياً دون الحاجة لربط شاشة.")
+                    render()
+                }.onFailure { toast(it.message ?: "تعذرت إضافة الجهاز.") }
+            }
+        }
+        dialog.show()
     }
 
     private fun pairingDialog() {
@@ -475,8 +511,8 @@ class MainActivity : Activity() {
     private fun card(build: LinearLayout.() -> Unit) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = shape(panel, 18).apply { setStroke(dp(1), Color.argb(62, 35, 199, 165)) }
-            elevation = dp(4).toFloat()
+            background = shape(panel, 22).apply { setStroke(dp(1), Color.argb(105, 105, 93, 255)) }
+            elevation = dp(7).toFloat()
         }
         box.build()
         val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
@@ -488,9 +524,11 @@ class MainActivity : Activity() {
         gravity = Gravity.RIGHT; setPadding(0, dp(4), 0, dp(4))
     }
     private fun field(hintText: String) = EditText(this).apply {
-        hint = hintText; setHintTextColor(muted); setTextColor(white); textSize = 14f
-        setSingleLine(true); setPadding(dp(10), dp(8), dp(10), dp(8))
-        background = shape(Color.rgb(38, 44, 51), 10)
+        hint = hintText; setHintTextColor(Color.rgb(145, 157, 190)); setTextColor(white); textSize = 16f
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        setSingleLine(true); minHeight = dp(54)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = shape(Color.rgb(35, 39, 69), 15).apply { setStroke(dp(1), Color.rgb(73, 82, 135)) }
     }
     private fun button(text: String, color: Int, action: () -> Unit) = Button(this).apply {
         val visualColor = when {
