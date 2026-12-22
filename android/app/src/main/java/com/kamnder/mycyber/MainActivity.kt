@@ -121,8 +121,8 @@ class MainActivity : Activity() {
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         lateinit var singleMode: Button
         lateinit var multiMode: Button
-        singleMode = button("🎮  سنجل", accent) { selectedPlayMode = "single"; updateModeButtons(singleMode, multiMode) }
-        multiMode = button("👥  ملتي", panel) { selectedPlayMode = "multi"; updateModeButtons(singleMode, multiMode) }
+        singleMode = button("◉  سنجل", accent) { selectedPlayMode = "single"; updateModeButtons(singleMode, multiMode) }
+        multiMode = button("◎  ملتي", panel) { selectedPlayMode = "multi"; updateModeButtons(singleMode, multiMode) }
         singleMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
         multiMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
         modeRow.addView(singleMode); modeRow.addView(multiMode)
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         active.forEach { session ->
             card {
                 addView(label(session.deviceName, 18, white, true))
-                addView(label(if (session.playMode == "multi") "👥 ملتي" else "🎮 سنجل", 12, violet))
+                addView(label(if (session.playMode == "multi") "◎ ملتي" else "◉ سنجل", 12, violet))
                 addView(label(if (session.endsAt == null) "جلسة مفتوحة • بلا موعد إغلاق" else "موعد الإغلاق: ${clock(session.endsAt)}", 13, orange))
                 addView(label("بداية الجلسة: ${clock(session.startedAt)}", 12, muted))
                 val gauge = SessionGaugeView(this@MainActivity).apply {
@@ -336,7 +336,7 @@ class MainActivity : Activity() {
         section("إدارة المشروبات")
         card {
             addView(label("قائمة المشروبات والأسعار", 18, white, true))
-            addView(button("إضافة مشروب", accent) { drinkDialog() })
+            addView(button("＋  إضافة مشروب", accent) { drinkDialog() })
         }
         val drinks = parse(store.drinksJson())
         if (drinks.length() == 0) card { addView(label("القائمة فارغة. أضف المشروبات وأسعارها.", 14, muted)) }
@@ -345,9 +345,9 @@ class MainActivity : Activity() {
             card {
                 addView(label("♧  ${d.optString("name")}", 17, white, true))
                 addView(label("السعر  •  ${money(d.optLong("pricePiasters"))}", 13, muted))
-                addView(button("تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
-                addView(button("حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
-                addView(button("تسجيل طلب", panel) { orderDialog(d.optString("id"), d.optString("name")) })
+                addView(button("✎  تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
+                addView(button("⌫  حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
+                addView(button("＋  تسجيل طلب", panel) { orderDialog(d.optString("id"), d.optString("name")) })
             }
         }
     }
