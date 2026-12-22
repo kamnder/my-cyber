@@ -1,117 +1,346 @@
 package com.kamnder.mycyber
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
+import android.app.AlertDialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.TextView
-import org.json.JSONObject
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import java.util.concurrent.Executors
 
-/** MY CYBER phone host. Native local storage/timer survives WebView recreation. */
+/** Fully native MY CYBER controller. No WebView, website, Firebase or cloud account is used. */
 class MainActivity : Activity() {
+    private val store by lazy { LocalStore.get(this) }
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
+    private var currentTab = "home"
+
+    private val bg = Color.rgb(15, 18, 22)
+    private val panel = Color.rgb(27, 32, 38)
+    private val muted = Color.rgb(157, 166, 176)
+    private val white = Color.rgb(238, 241, 244)
+    private val accent = Color.rgb(117, 151, 139)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val configuredUrl = BuildConfig.MY_CYBER_URL.trim()
-        val uri = runCatching { Uri.parse(configuredUrl) }.getOrNull()
-        if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
-            showMessage("MY CYBER\n\nعنوان لوحة HTTPS غير مضبوط في إعداد البناء.")
+        buildShell()
+        render()
+        if (store.activeSessions().isNotEmpty()) SessionTimerService.start(this)
+    }
+
+    private fun buildShell() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(18), dp(16), dp(12))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        header.addView(label("MY CYBER", 25, white, true))
+        header.addView(label("نظام إدارة المحل • يعمل محلياً على هذا الهاتف", 12, muted))
+        status = label("الاتصال المحلي جاهز", 12, accent)
+        header.addView(status)
+        root.addView(header)
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(12))
+        }
+        listOf("الرئيسية" to "home", "الأجهزة" to "devices", "المشروبات" to "drinks", "السجل" to "history")
+            .forEach { (title, key) ->
+                val b = button(title, if (currentTab == key) accent else panel) { currentTab = key; render() }
+                nav.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
+            }
+        root.addView(nav)
+        val scroll = ScrollView(this).apply { fillViewport = true }
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(label("KAMNDER  •  LOCAL MODE", 10, muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0)
+        })
+        setContentView(root)
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        when (currentTab) {
+            "home" -> renderHome()
+            "devices" -> renderDevices()
+            "drinks" -> renderDrinks()
+            else -> renderHistory()
+        }
+    }
+
+    private fun renderHome() {
+        section("لوحة التشغيل")
+        val active = store.activeSessions()
+        card {
+            addView(label("الجلسات النشطة", 14, muted))
+            addView(label(active.size.toString(), 34, white, true))
+            addView(label("المؤقّت يعمل بخدمة Android مستقلة عن الواجهة", 12, muted))
+        }
+        section("بدء جلسة")
+        val devices = parse(store.devicesJson())
+        if (devices.length() == 0) {
+            card { addView(label("أضف شاشة من قسم الأجهزة أولاً.", 15, muted)) }
             return
         }
-        val webView = WebView(this)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.settings.allowFileAccess = false
-        webView.settings.allowContentAccess = false
-        webView.addJavascriptInterface(LocalTvJavascriptBridge(), "MyCyberTV")
-        webView.addJavascriptInterface(LocalOperationsBridge(), "MyCyberLocal")
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val target = request.url
-                return target.scheme != "https" || target.host != uri.host
+        val names = (0 until devices.length()).map { devices.getJSONObject(it).optString("name") }
+        val device = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
+        }
+        val minutes = field("مدة الجلسة بالدقائق (اتركها فارغة لجلسة مفتوحة)")
+        val rate = field("السعر لكل ساعة بالجنيه")
+        card {
+            addView(label("الجهاز", 13, muted)); addView(device)
+            addView(label("المدة", 13, muted)); addView(minutes)
+            addView(label("سعر الساعة", 13, muted)); addView(rate)
+            addView(button("بدء الجلسة وإظهار الشاشة", accent) {
+                val selected = device.selectedItem?.toString().orEmpty()
+                val duration = minutes.text.toString().trim().toIntOrNull()
+                val price = ((rate.text.toString().trim().toDoubleOrNull() ?: 0.0) * 100).toLong()
+                if (selected.isBlank() || price < 0 || (minutes.text.isNotBlank() && (duration == null || duration !in 1..1440))) {
+                    toast("راجع اسم الجهاز والمدة والسعر."); return@button
+                }
+                runCatching {
+                    val session = store.startSession(selected, duration, price)
+                    SessionTimerService.start(this)
+                    status.text = "تم حفظ الجلسة على الهاتف"
+                    io.execute {
+                        val result = runCatching {
+                            TvLocalClient.findByDeviceName(this, selected)?.let { TvLocalClient.command(it, "SET_ACTIVE") }
+                        }
+                        runOnUiThread {
+                            toast(if (result.isSuccess && result.getOrNull() != null) "بدأت الجلسة وتم إظهار الشاشة." else "بدأت الجلسة محلياً؛ تعذّر تأكيد أمر الشاشة.")
+                            render()
+                        }
+                    }
+                }.onFailure { toast(it.message ?: "تعذر بدء الجلسة.") }
+            })
+        }
+        section("الجلسات الحالية")
+        if (active.isEmpty()) card { addView(label("لا توجد جلسات نشطة حالياً.", 14, muted)) }
+        active.forEach { session ->
+            card {
+                addView(label(session.deviceName, 18, white, true))
+                addView(label(if (session.endsAt == null) "جلسة مفتوحة" else "تنتهي: ${clock(session.endsAt)}", 13, muted))
+                addView(label("بدأت: ${clock(session.startedAt)}", 12, muted))
+                addView(button("إنهاء الجلسة وإظلام الشاشة", panel) {
+                    val result = store.finishSession(session.id)
+                    if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return@button }
+                    io.execute {
+                        val sent = runCatching {
+                            TvLocalClient.findByDeviceName(this, session.deviceName)?.let { TvLocalClient.command(it, "SET_BLACK") }
+                        }.isSuccess
+                        runOnUiThread { toast(if (sent) "أُغلقت الجلسة وأُرسلت الشاشة السوداء." else "حُفظ الإنهاء محلياً؛ تعذّر تأكيد أمر الشاشة."); render() }
+                    }
+                })
             }
         }
-        setContentView(webView)
-        webView.loadUrl(configuredUrl)
-        if (LocalStore.get(this).activeSessions().isNotEmpty()) SessionTimerService.start(this)
     }
 
-    private inner class LocalOperationsBridge {
-        @JavascriptInterface
-        fun startSession(deviceName: String, durationMinutes: Int, hourlyRatePiasters: Long): String = try {
-            val duration = durationMinutes.takeIf { it > 0 }
-            val session = LocalStore.get(this@MainActivity)
-                .startSession(deviceName.trim(), duration, hourlyRatePiasters)
-            SessionTimerService.start(this@MainActivity)
-            val tvResult = runCatching {
-                TvLocalClient.findByDeviceName(this@MainActivity, deviceName.trim())?.let {
-                    TvLocalClient.command(it, "SET_ACTIVE")
+    private fun renderDevices() {
+        section("الأجهزة والشاشات")
+        card {
+            addView(label("اقتران شاشة ذكية", 18, white, true))
+            addView(label("الهاتف والشاشة يجب أن يكونا على شبكة Wi-Fi نفسها. لا يلزم اتصال إنترنت.", 13, muted))
+            addView(button("إضافة شاشة وربطها", accent) { pairingDialog() })
+        }
+        val paired = TvLocalClient.load(this)
+        paired.forEach { tv ->
+            card {
+                addView(label(tv.deviceName, 17, white, true))
+                addView(label("IP: ${tv.host}  •  منفذ محلي", 12, muted))
+                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(button("إظهار", panel) { sendTv(tv, "SET_ACTIVE") }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                row.addView(button("شاشة سوداء", panel) { sendTv(tv, "SET_BLACK") }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                row.addView(button("فحص", panel) { sendTv(tv, "GET_STATE") }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(row)
+            }
+        }
+        if (paired.isEmpty()) card { addView(label("لا توجد شاشات مقترنة بعد.", 14, muted)) }
+        section("الأجهزة المسجلة")
+        val devices = parse(store.devicesJson())
+        for (i in 0 until devices.length()) {
+            val d = devices.getJSONObject(i)
+            card {
+                addView(label(d.optString("name"), 16, white))
+                addView(label(d.optString("type"), 12, muted))
+                addView(button("حذف الجهاز", panel) {
+                    runCatching { store.deleteDevice(d.optString("name")); render() }
+                        .onFailure { toast(it.message ?: "تعذر الحذف.") }
+                })
+            }
+        }
+    }
+
+    private fun pairingDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = field("اسم الشاشة (مثلاً TV 1)")
+        val host = field("عنوان IP للشاشة")
+        val pin = field("رمز الاقتران المكوّن من 6 أرقام")
+        box.addView(name); box.addView(host); box.addView(pin)
+        val dialog = AlertDialog.Builder(this).setTitle("ربط شاشة MY CYBER TV").setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("اقتران", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val n = name.text.toString().trim(); val h = host.text.toString().trim(); val p = pin.text.toString().trim()
+                if (n.isBlank() || h.isBlank() || !p.matches(Regex("^[0-9]{6}$"))) { toast("أكمل البيانات ورمز الاقتران."); return@setOnClickListener }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                io.execute {
+                    val result = runCatching { TvLocalClient.pair(h, p, n).also { TvLocalClient.save(this, it) } }
+                    runOnUiThread {
+                        dialog.dismiss()
+                        result.onSuccess {
+                            runCatching { store.upsertDevice(n, "SMART_TV") }
+                            toast("تم اقتران الشاشة وحفظها على الهاتف."); render()
+                        }.onFailure { toast(it.message ?: "فشل الاقتران.") }
+                    }
                 }
-            }.isSuccess
-            JSONObject().put("ok", true).put("sessionId", session.id)
-                .put("startedAt", session.startedAt).put("endsAt", session.endsAt ?: JSONObject.NULL)
-                .put("screenCommandSent", tvResult).toString()
-        } catch (error: Exception) {
-            JSONObject().put("ok", false).put("error", error.message ?: "LOCAL_START_FAILED").toString()
+            }
         }
+        dialog.show()
+    }
 
-        @JavascriptInterface
-        fun finishSession(sessionId: String): String = try {
-            val finished = LocalStore.get(this@MainActivity).finishSession(sessionId)
-                ?: throw IllegalStateException("الجلسة غير نشطة أو تم إنهاؤها بالفعل.")
-            val screenResult = runCatching {
-                TvLocalClient.findByDeviceName(this@MainActivity, finished.optString("deviceName"))?.let {
-                    TvLocalClient.command(it, "SET_BLACK")
+    private fun sendTv(tv: LocalTv, action: String) {
+        status.text = "جارٍ الاتصال بالشاشة..."
+        io.execute {
+            val result = runCatching { TvLocalClient.command(tv, action) }
+            runOnUiThread {
+                status.text = if (result.isSuccess) "الشاشة: ${result.getOrNull()}" else "تعذّر الاتصال بالشاشة"
+                toast(if (result.isSuccess) "تم تنفيذ الأمر." else result.exceptionOrNull()?.message ?: "فشل الاتصال.")
+            }
+        }
+    }
+
+    private fun renderDrinks() {
+        section("إدارة المشروبات")
+        card {
+            addView(label("قائمة المشروبات والأسعار", 18, white, true))
+            addView(button("إضافة مشروب", accent) { drinkDialog() })
+        }
+        val drinks = parse(store.drinksJson())
+        if (drinks.length() == 0) card { addView(label("القائمة فارغة. أضف المشروبات وأسعارها.", 14, muted)) }
+        for (i in 0 until drinks.length()) {
+            val d = drinks.getJSONObject(i)
+            card {
+                addView(label(d.optString("name"), 17, white, true))
+                addView(label(money(d.optLong("pricePiasters")), 14, muted))
+                addView(button("حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
+                addView(button("تسجيل طلب", panel) { orderDialog(d.optString("id"), d.optString("name")) })
+            }
+        }
+    }
+
+    private fun drinkDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = field("اسم المشروب"); val price = field("السعر بالجنيه")
+        box.addView(name); box.addView(price)
+        AlertDialog.Builder(this).setTitle("إضافة مشروب").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val p = price.text.toString().toDoubleOrNull()
+                        if (name.text.isBlank() || p == null || p < 0) { toast("أدخل الاسم والسعر بشكل صحيح."); return@setOnClickListener }
+                        runCatching { store.addDrink(name.text.toString(), (p * 100).toLong()); dialog.dismiss(); render() }
+                            .onFailure { toast(it.message ?: "تعذر الحفظ.") }
+                    }
                 }
-            }.isSuccess
-            JSONObject().put("ok", true).put("session", finished)
-                .put("screenCommandSent", screenResult).toString()
-        } catch (error: Exception) {
-            JSONObject().put("ok", false).put("error", error.message ?: "LOCAL_FINISH_FAILED").toString()
-        }
-
-        @JavascriptInterface
-        fun getSessions(): String = LocalStore.get(this@MainActivity).sessionsJson()
+                dialog.show()
+            }
     }
 
-    private inner class LocalTvJavascriptBridge {
-        @JavascriptInterface
-        fun pairScreen(host: String, pin: String, deviceName: String): String = try {
-            val tv = TvLocalClient.pair(host.trim(), pin.trim(), deviceName.trim())
-            TvLocalClient.save(this@MainActivity, tv)
-            JSONObject().put("ok", true).put("deviceName", tv.deviceName).toString()
-        } catch (error: Exception) {
-            JSONObject().put("ok", false).put("error", error.message ?: "PAIRING_FAILED").toString()
+    private fun orderDialog(drinkId: String, drinkName: String) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val qty = field("الكمية")
+        val active = store.activeSessions()
+        val labels = listOf("بيع مباشر") + active.map { it.deviceName }
+        val session = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
         }
-
-        @JavascriptInterface
-        fun controlScreen(deviceName: String, action: String): String = try {
-            require(action == "SET_ACTIVE" || action == "SET_BLACK" || action == "GET_STATE")
-            val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName)
-                ?: throw IllegalStateException("الشاشة غير مقترنة بهذا الهاتف.")
-            val state = TvLocalClient.command(tv, action)
-            JSONObject().put("ok", true).put("state", state).toString()
-        } catch (error: Exception) {
-            JSONObject().put("ok", false).put("error", error.message ?: "COMMAND_FAILED").toString()
-        }
-
-        @JavascriptInterface
-        fun setScreenState(deviceName: String, active: Boolean): Boolean = try {
-            val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName) ?: return false
-            TvLocalClient.command(tv, if (active) "SET_ACTIVE" else "SET_BLACK")
-            true
-        } catch (_: Exception) { false }
+        box.addView(label("المشروب: $drinkName", 14, muted)); box.addView(qty); box.addView(session)
+        AlertDialog.Builder(this).setTitle("تسجيل طلب").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("تأكيد الطلب", null).create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val q = qty.text.toString().toIntOrNull() ?: 1
+                        if (q !in 1..99) { toast("الكمية من 1 إلى 99."); return@setOnClickListener }
+                        val index = session.selectedItemPosition
+                        val sessionId = if (index == 0) null else active.getOrNull(index - 1)?.id
+                        runCatching {
+                            val total = store.orderDrink(drinkId, q, sessionId)
+                            dialog.dismiss(); toast("تم تسجيل الطلب: ${money(total)}"); render()
+                        }.onFailure { toast(it.message ?: "تعذر تسجيل الطلب.") }
+                    }
+                }
+                dialog.show()
+            }
     }
 
-    private fun showMessage(message: String) {
-        setContentView(TextView(this).apply {
-            text = message
-            textSize = 18f
-            gravity = android.view.Gravity.CENTER
-            setPadding(32, 32, 32, 32)
-        })
+    private fun renderHistory() {
+        section("ملخص الإيرادات")
+        val finance = org.json.JSONObject(store.financeJson())
+        card {
+            addView(label("إيرادات الجلسات", 13, muted))
+            addView(label(money(finance.optLong("sessionIncome")), 22, white, true))
+            addView(label("إيرادات المشروبات", 13, muted))
+            addView(label(money(finance.optLong("drinkIncome")), 22, white, true))
+            addView(label("الإجمالي: ${money(finance.optLong("sessionIncome") + finance.optLong("drinkIncome"))}", 17, accent, true))
+        }
+        section("آخر الجلسات")
+        val sessions = parse(store.sessionsJson())
+        for (i in 0 until sessions.length()) {
+            val s = sessions.getJSONObject(i)
+            card {
+                addView(label(s.optString("deviceName"), 16, white, true))
+                addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية", 12, muted))
+                addView(label("قيمة الفاتورة: ${money(s.optLong("amountPiasters"))}", 13, muted))
+            }
+        }
+    }
+
+    private fun section(text: String) { content.addView(label(text, 17, white, true).apply { setPadding(0, dp(12), 0, dp(8)) }) }
+    private fun card(build: LinearLayout.() -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = shape(panel, 16)
+        }
+        box.build()
+        val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        content.addView(box, lp)
+    }
+    private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text; textSize = size.toFloat(); setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.RIGHT; setPadding(0, dp(4), 0, dp(4))
+    }
+    private fun field(hintText: String) = EditText(this).apply {
+        hint = hintText; setHintTextColor(muted); setTextColor(white); textSize = 14f
+        singleLine = true; setPadding(dp(10), dp(8), dp(10), dp(8))
+        background = shape(Color.rgb(38, 44, 51), 10)
+    }
+    private fun button(text: String, color: Int, action: () -> Unit) = Button(this).apply {
+        this.text = text; isAllCaps = false; textSize = 13f; setTextColor(white)
+        background = shape(color, 12); setOnClickListener { action() }
+    }
+    private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+    private fun parse(value: String) = JSONArray(value)
+    private fun money(piasters: Long) = String.format("%.2f ج.م", piasters / 100.0)
+    private fun clock(time: Long) = java.text.SimpleDateFormat("hh:mm a", java.util.Locale("ar")).format(java.util.Date(time))
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
     }
 }
