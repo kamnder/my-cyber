@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { addDoc, collection, doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
 import { CupSoda, Minus, Plus, ShoppingCart, Trash2, Pencil, Receipt, Coffee } from "lucide-react";
 import type { SessionRecord } from "@/lib/operations";
@@ -54,10 +54,11 @@ export default function DrinksPanel({ db, shopId, userId, sessions, onSaleSaved 
       if (!snapshot.exists()) throw new Error("بيانات المحل غير موجودة.");
       const currentMenu = Array.isArray(snapshot.data().drinksMenu) ? snapshot.data().drinksMenu as Drink[] : [];
       const created: Drink = { id: doc(collection(db, "shops", shopId, "transactions")).id, name: cleanName, pricePiasters: amount, active: true, createdAt: Date.now() };
-      await updateDoc(shopRef, { drinksMenu: [...currentMenu, created] });
+      const write = updateDoc(shopRef, { drinksMenu: [...currentMenu, created] });
+      if (navigator.onLine) await write; else void write.catch(error => setMessage("تعذرت مزامنة قائمة المشروبات: " + (error instanceof Error ? error.message : "خطأ")));
       setDrinks(current => [...current, created].sort((a, b) => a.name.localeCompare(b.name, "ar")));
       setName(""); setPrice("10"); setShowAdd(false);
-      setMessage("تمت إضافة المشروب وسعره إلى القائمة.");
+      setMessage(navigator.onLine ? "تمت إضافة المشروب وسعره إلى القائمة." : "تمت إضافة المشروب محلياً، وسيُزامن عند عودة الإنترنت.");
     } catch (error) { setMessage("تعذرت إضافة المشروب: " + (error instanceof Error ? error.message : "خطأ")); }
     finally { setBusy(false); }
   }
@@ -106,14 +107,17 @@ export default function DrinksPanel({ db, shopId, userId, sessions, onSaleSaved 
     try {
       const occurredAt = Date.now();
       const orderTotal = selected.pricePiasters * quantity;
-      await addDoc(collection(db, "shops", shopId, "transactions"), {
+      const orderRef = doc(collection(db, "shops", shopId, "transactions"));
+      const write = setDoc(orderRef, {
         shopId, kind: "drink_sale", amountPiasters: orderTotal,
         itemName: selected.name, quantity, unitPricePiasters: selected.pricePiasters,
         sessionId: linkedSession?.id ?? null,
         note: `مشروبات: ${selected.name} × ${quantity}${linkedSession ? ` — ${linkedSession.deviceName}` : ""}`,
         occurredAt, createdBy: userId, createdAt: serverTimestamp()
       });
-      setMessage(`تم تسجيل الطلب: ${selected.name} × ${quantity} — ${formatEgp(orderTotal)}${linkedSession ? ` وربطه بجلسة ${linkedSession.deviceName}` : ""}.`);
+      if (navigator.onLine) await write;
+      else void write.catch(error => setMessage("تعذرت مزامنة الطلب: " + (error instanceof Error ? error.message : "خطأ")));
+      setMessage(`${navigator.onLine ? "تم تسجيل الطلب" : "تم حفظ الطلب محلياً وسيُزامن لاحقاً"}: ${selected.name} × ${quantity} — ${formatEgp(orderTotal)}${linkedSession ? ` وربطه بجلسة ${linkedSession.deviceName}` : ""}.`);
       setQuantity(1); setSelectedId(""); setSessionId("");
       await onSaleSaved?.();
     } catch (error) { setMessage("تعذر تسجيل الطلب: " + (error instanceof Error ? error.message : "خطأ")); }
