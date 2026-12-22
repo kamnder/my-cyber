@@ -1,6 +1,7 @@
 package com.kamnder.mycyber
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.JavascriptInterface
@@ -10,7 +11,7 @@ import android.webkit.WebViewClient
 import android.widget.TextView
 import org.json.JSONObject
 
-/** MY CYBER phone host: all screen registration and controls live in the web system UI. */
+/** MY CYBER phone host. Native local storage/timer survives WebView recreation. */
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
         webView.settings.allowFileAccess = false
         webView.settings.allowContentAccess = false
         webView.addJavascriptInterface(LocalTvJavascriptBridge(), "MyCyberTV")
+        webView.addJavascriptInterface(LocalOperationsBridge(), "MyCyberLocal")
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val target = request.url
@@ -34,6 +36,45 @@ class MainActivity : Activity() {
         }
         setContentView(webView)
         webView.loadUrl(configuredUrl)
+        if (LocalStore.get(this).activeSessions().isNotEmpty()) SessionTimerService.start(this)
+    }
+
+    private inner class LocalOperationsBridge {
+        @JavascriptInterface
+        fun startSession(deviceName: String, durationMinutes: Int, hourlyRatePiasters: Long): String = try {
+            val duration = durationMinutes.takeIf { it > 0 }
+            val session = LocalStore.get(this@MainActivity)
+                .startSession(deviceName.trim(), duration, hourlyRatePiasters)
+            SessionTimerService.start(this@MainActivity)
+            val tvResult = runCatching {
+                TvLocalClient.findByDeviceName(this@MainActivity, deviceName.trim())?.let {
+                    TvLocalClient.command(it, "SET_ACTIVE")
+                }
+            }.isSuccess
+            JSONObject().put("ok", true).put("sessionId", session.id)
+                .put("startedAt", session.startedAt).put("endsAt", session.endsAt ?: JSONObject.NULL)
+                .put("screenCommandSent", tvResult).toString()
+        } catch (error: Exception) {
+            JSONObject().put("ok", false).put("error", error.message ?: "LOCAL_START_FAILED").toString()
+        }
+
+        @JavascriptInterface
+        fun finishSession(sessionId: String): String = try {
+            val finished = LocalStore.get(this@MainActivity).finishSession(sessionId)
+                ?: throw IllegalStateException("الجلسة غير نشطة أو تم إنهاؤها بالفعل.")
+            val screenResult = runCatching {
+                TvLocalClient.findByDeviceName(this@MainActivity, finished.optString("deviceName"))?.let {
+                    TvLocalClient.command(it, "SET_BLACK")
+                }
+            }.isSuccess
+            JSONObject().put("ok", true).put("session", finished)
+                .put("screenCommandSent", screenResult).toString()
+        } catch (error: Exception) {
+            JSONObject().put("ok", false).put("error", error.message ?: "LOCAL_FINISH_FAILED").toString()
+        }
+
+        @JavascriptInterface
+        fun getSessions(): String = LocalStore.get(this@MainActivity).sessionsJson()
     }
 
     private inner class LocalTvJavascriptBridge {
