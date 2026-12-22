@@ -19,6 +19,8 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private var currentTab = "home"
+    private val navButtons = linkedMapOf<String, Button>()
+    private var selectedPlayMode = "single"
 
     private val bg = Color.rgb(12, 17, 26)
     private val panel = Color.rgb(24, 33, 47)
@@ -49,7 +51,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         header.addView(label("MY CYBER", 25, white, true))
         header.addView(label("نظام إدارة المحل • يعمل محلياً على هذا الهاتف", 12, muted))
-        status = label("الاتصال المحلي جاهز", 12, accent)
+        status = label("●  النظام جاهز • اتصال محلي", 12, accent)
         header.addView(status)
         root.addView(header)
         val nav = LinearLayout(this).apply {
@@ -57,10 +59,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(12))
         }
-        listOf("⌂ الرئيسية" to "home", "◷ الجلسات" to "sessions", "▣ الأجهزة" to "devices", "◈ المشروبات" to "drinks", "▤ السجل" to "history")
+        navButtons.clear()
+        listOf("⌂ الرئيسية" to "home", "◷ الجلسات" to "sessions", "▣ الأجهزة" to "devices", "♧ المشروبات" to "drinks", "▤ الفواتير" to "history")
             .forEach { (title, key) ->
-                val b = button(title, if (currentTab == key) accent else panel) { currentTab = key; render() }
-                nav.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
+                val b = button(title, if (currentTab == key) accent else panel) {
+                    currentTab = key
+                    updateNavSelection()
+                    render()
+                }
+                navButtons[key] = b
+                nav.addView(b, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
             }
         root.addView(nav)
         val scroll = ScrollView(this).apply { setFillViewport(true) }
@@ -74,6 +82,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        updateNavSelection()
         content.removeAllViews()
         when (currentTab) {
             "home" -> renderHome()
@@ -109,10 +118,20 @@ class MainActivity : Activity() {
         val device = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
         }
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        lateinit var singleMode: Button
+        lateinit var multiMode: Button
+        singleMode = button("🎮  سنجل", accent) { selectedPlayMode = "single"; updateModeButtons(singleMode, multiMode) }
+        multiMode = button("👥  ملتي", panel) { selectedPlayMode = "multi"; updateModeButtons(singleMode, multiMode) }
+        singleMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
+        multiMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+        modeRow.addView(singleMode); modeRow.addView(multiMode)
+        updateModeButtons(singleMode, multiMode)
         val minutes = field("مدة الجلسة بالدقائق (اتركها فارغة لجلسة مفتوحة)")
-        val rate = field("السعر لكل ساعة بالجنيه")
+        val rate = field("حدد سعر الساعة بنفسك بالجنيه")
         card {
-            addView(label("الجهاز", 13, muted)); addView(device)
+            addView(label("نوع اللعب", 13, muted)); addView(modeRow)
+            addView(label("الشاشة", 13, muted)); addView(device)
             addView(label("المدة", 13, muted)); addView(minutes)
             addView(label("سعر الساعة", 13, muted)); addView(rate)
             addView(button("بدء الجلسة وإظهار الشاشة", accent) {
@@ -123,7 +142,7 @@ class MainActivity : Activity() {
                     toast("راجع اسم الجهاز والمدة والسعر."); return@button
                 }
                 runCatching {
-                    val session = store.startSession(selected, duration, price)
+                    val session = store.startSession(selected, duration, price, selectedPlayMode)
                     SessionTimerService.start(this@MainActivity)
                     status.text = "تم حفظ الجلسة على الهاتف"
                     io.execute {
@@ -169,6 +188,7 @@ class MainActivity : Activity() {
         active.forEach { session ->
             card {
                 addView(label(session.deviceName, 18, white, true))
+                addView(label(if (session.playMode == "multi") "👥 ملتي" else "🎮 سنجل", 12, violet))
                 addView(label(if (session.endsAt == null) "جلسة مفتوحة • بلا موعد إغلاق" else "موعد الإغلاق: ${clock(session.endsAt)}", 13, orange))
                 addView(label("بداية الجلسة: ${clock(session.startedAt)}", 12, muted))
                 val gauge = SessionGaugeView(this@MainActivity).apply {
@@ -323,8 +343,8 @@ class MainActivity : Activity() {
         for (i in 0 until drinks.length()) {
             val d = drinks.getJSONObject(i)
             card {
-                addView(label(d.optString("name"), 17, white, true))
-                addView(label(money(d.optLong("pricePiasters")), 14, muted))
+                addView(label("♧  ${d.optString("name")}", 17, white, true))
+                addView(label("السعر  •  ${money(d.optLong("pricePiasters"))}", 13, muted))
                 addView(button("تعديل الاسم والسعر", blue) { editDrinkDialog(d.optString("id"), d.optString("name"), d.optLong("pricePiasters")) })
                 addView(button("حذف من القائمة", panel) { store.deleteDrink(d.optString("id")); render() })
                 addView(button("تسجيل طلب", panel) { orderDialog(d.optString("id"), d.optString("name")) })
@@ -417,9 +437,26 @@ class MainActivity : Activity() {
             card {
                 addView(label(s.optString("deviceName"), 16, white, true))
                 addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية", 12, muted))
-                addView(label("قيمة الفاتورة: ${money(s.optLong("amountPiasters"))}", 13, muted))
+                addView(label("▤  الفاتورة  •  ${money(s.optLong("amountPiasters"))}", 13, muted))
             }
         }
+    }
+
+    private fun updateNavSelection() {
+        navButtons.forEach { (key, view) ->
+            val selected = key == currentTab
+            view.background = shape(if (selected) accent else panel, 12)
+            view.setTextColor(if (selected) Color.rgb(8, 25, 27) else muted)
+            view.elevation = dp(if (selected) 5 else 1).toFloat()
+        }
+    }
+
+    private fun updateModeButtons(single: Button, multi: Button) {
+        val isSingle = selectedPlayMode == "single"
+        single.background = shape(if (isSingle) accent else panel, 14)
+        multi.background = shape(if (!isSingle) violet else panel, 14)
+        single.setTextColor(if (isSingle) Color.rgb(8, 25, 27) else muted)
+        multi.setTextColor(if (!isSingle) Color.WHITE else muted)
     }
 
     private fun section(text: String) {
@@ -437,7 +474,8 @@ class MainActivity : Activity() {
     private fun card(build: LinearLayout.() -> Unit) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = shape(panel, 18)
+            background = shape(panel, 18).apply { setStroke(dp(1), Color.argb(62, 35, 199, 165)) }
+            elevation = dp(4).toFloat()
         }
         box.build()
         val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
