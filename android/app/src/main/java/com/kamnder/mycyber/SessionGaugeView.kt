@@ -21,15 +21,15 @@ class SessionGaugeView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = dp(11f); strokeCap = Paint.Cap.ROUND
-        color = 0xFF303942.toInt()
+        color = 0xFF34465B.toInt()
     }
     private val progress = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = dp(11f); strokeCap = Paint.Cap.ROUND
-        color = 0xFF8BA99C.toInt()
+        color = 0xFF23C7A5.toInt()
     }
-    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF697680.toInt(); strokeWidth = dp(1.4f) }
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7890AA.toInt(); strokeWidth = dp(1.4f) }
     private val needlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFD7E2DC.toInt(); strokeWidth = dp(2.4f); strokeCap = Paint.Cap.ROUND
+        color = 0xFFFFB14A.toInt(); strokeWidth = dp(2.4f); strokeCap = Paint.Cap.ROUND
     }
     private val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8BA99C.toInt() }
     private val mainText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -37,7 +37,7 @@ class SessionGaugeView @JvmOverloads constructor(
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val subText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF9BA8A4.toInt(); textAlign = Paint.Align.CENTER
+        color = 0xFF9FB2C9.toInt(); textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
     private var startedAt = 0L
@@ -108,7 +108,7 @@ class SessionGaugeView @JvmOverloads constructor(
         mainText.textSize = dp(31f)
         canvas.drawText(timeText, cx, cy + dp(48f), mainText)
         subText.textSize = dp(11f)
-        canvas.drawText(if (!active) "SESSION TIMER" else if (remaining == null) "OPEN SESSION" else "TIME REMAINING",
+        canvas.drawText(if (!active) "مؤقّت الجلسة" else if (remaining == null) "جلسة مفتوحة" else "الوقت المتبقي",
             cx, cy + dp(69f), subText)
         mainText.textSize = dp(14f)
         canvas.drawText(deviceName.take(28), cx, height - dp(9f), mainText)
