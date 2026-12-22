@@ -10,7 +10,8 @@ import { formatEgp } from "@/lib/operations";
 type Drink = { id: string; name: string; pricePiasters: number; active?: boolean };
 type Props = { db: Firestore; shopId: string; userId: string; onSaleSaved?: () => void };
 
-export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) {\n  const [sessions, setSessions] = useState<SessionRecord[]>([]);
+export default function DrinksPanel({ db, shopId, userId, onSaleSaved }: Props) {
+  const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [drinks, setDrinks] = useState<Drink[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
