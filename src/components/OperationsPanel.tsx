@@ -7,7 +7,8 @@ import type { Firestore } from "firebase/firestore";
 import { Activity, BellRing, Clock3, Plus, Printer, Wallet } from "lucide-react";
 import { calculateSessionAmount, formatDuration, formatEgp, getSessionRemainingMs, retainRecentTransactions, summarizeLedger, type LedgerRecord, type SessionRecord } from "@/lib/operations";
 import { playSessionAlarm, prepareSessionAlarm } from "@/lib/alarm";
-import { readCachedSnapshot, writeCachedSnapshot } from "@/lib/local-cache";\nimport DrinksPanel from "@/components/DrinksPanel";
+import { readCachedSnapshot, writeCachedSnapshot } from "@/lib/local-cache";
+import DrinksPanel from "@/components/DrinksPanel";
 
 type DeviceOption = { id: string; name: string; rate: number; status: string };
 type Props = {
@@ -323,6 +324,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
     </div>
     <div className="finance-summary">
       <div><span>إيرادات الجلسات</span><b>{formatEgp(summary.sessionIncome)}</b></div>
+      <div><span>إيرادات المشروبات</span><b>{formatEgp(summary.drinkIncome)}</b></div>
       <div><span>مصروفات المحل</span><b>{formatEgp(summary.expenses)}</b></div>
       <div><span>صافي التشغيل</span><b>{formatEgp(netProfit)}</b></div>
       <div><span>حركة الخزنة الصافية</span><b>{formatEgp(cashBalance)}</b></div>
@@ -362,5 +364,27 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         <p>شكراً لزيارتكم</p>
       </div> : <div className="receipt"><h1>{shopName || "MY CYBER"}</h1><h2>كشف معاملات المحل</h2>{ledger.map(item => <p key={item.id}>{item.note} — {formatEgp(item.amountPiasters)}</p>)}</div>}
     </div>
+    <DrinksPanel db={db} shopId={shopId} userId={userId} onSaleSaved={() => refresh(true)} />
   </section>;
+}
+
+function DashboardGauge({ remaining, progress }: { remaining: number | null; progress: number }) {
+  const safeProgress = Math.max(0, Math.min(100, progress));
+  const angle = (1 - safeProgress / 100) * Math.PI;
+  const needleX = 110 + 78 * Math.cos(angle);
+  const needleY = 112 - 78 * Math.sin(angle);
+  const ticks = Array.from({ length: 11 }, (_, index) => {
+    const a = (1 - index / 10) * Math.PI;
+    return { x1: 110 + 78 * Math.cos(a), y1: 112 - 78 * Math.sin(a), x2: 110 + 88 * Math.cos(a), y2: 112 - 88 * Math.sin(a) };
+  });
+  return <div className="timer-gauge">
+    <svg viewBox="0 0 220 130" role="img" aria-label="عداد الوقت المتبقي">
+      <path d="M 20 112 A 90 90 0 0 1 200 112" className="timer-gauge-track" />
+      <path d="M 20 112 A 90 90 0 0 1 200 112" className="timer-gauge-progress" style={{ strokeDasharray: 283, strokeDashoffset: 283 * (1 - safeProgress / 100) }} />
+      {ticks.map((tick, index) => <line key={index} x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} className="timer-gauge-tick" />)}
+      <line x1="110" y1="112" x2={needleX} y2={needleY} className="timer-gauge-needle" />
+      <circle cx="110" cy="112" r="7" className="timer-gauge-hub" />
+    </svg>
+    <div className="timer-gauge-reading"><strong>{remaining === null ? "∞" : remaining === 0 ? "00:00" : formatDuration(remaining)}</strong><small>{remaining === null ? "جلسة مفتوحة" : "الوقت المتبقي"}</small></div>
+  </div>;
 }
