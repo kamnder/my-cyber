@@ -1,0 +1,90 @@
+package com.kamnder.mycyber
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.View
+
+/** Native vector-style neon icon with a restrained colored halo. */
+class GlowIconView(context: Context, private val kind: String) : View(context) {
+    private val color = when (kind) {
+        "drink" -> Color.rgb(45, 166, 255)
+        "device" -> Color.rgb(166, 105, 255)
+        "timer", "session", "home" -> Color.rgb(35, 235, 172)
+        "invoice", "history" -> Color.rgb(255, 190, 72)
+        "stats" -> Color.rgb(255, 92, 180)
+        else -> Color.rgb(178, 190, 220)
+    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = this@GlowIconView.color
+    }
+    private val path = Path()
+    private val rect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val s = minOf(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        val unit = s / 64f
+        canvas.save()
+        canvas.translate(cx - 32f * unit, cy - 32f * unit)
+        canvas.scale(unit, unit)
+        paint.strokeWidth = 3.1f
+        paint.style = Paint.Style.STROKE
+        paint.setShadowLayer(10f, 0f, 0f, color)
+        drawSymbol(canvas)
+        paint.clearShadowLayer()
+        paint.color = Color.argb(95, 255, 255, 255)
+        paint.strokeWidth = 1.1f
+        drawSymbol(canvas)
+        canvas.restore()
+    }
+
+    private fun drawSymbol(c: Canvas) {
+        when (kind) {
+            "drink" -> {
+                path.reset(); path.moveTo(24f, 12f); path.lineTo(40f, 12f); path.lineTo(38f, 22f)
+                path.lineTo(43f, 27f); path.lineTo(43f, 52f); path.quadTo(43f, 56f, 39f, 56f)
+                path.lineTo(25f, 56f); path.quadTo(21f, 56f, 21f, 52f); path.lineTo(21f, 27f)
+                path.lineTo(26f, 22f); path.close(); c.drawPath(path, paint)
+                c.drawLine(22f, 36f, 42f, 36f, paint)
+            }
+            "device" -> {
+                rect.set(9f, 13f, 55f, 48f); c.drawRoundRect(rect, 6f, 6f, paint)
+                c.drawLine(21f, 55f, 43f, 55f, paint); c.drawLine(32f, 48f, 32f, 55f, paint)
+                c.drawCircle(46f, 20f, 2f, paint)
+            }
+            "timer", "session", "home" -> {
+                c.drawCircle(32f, 32f, 22f, paint)
+                c.drawLine(32f, 32f, 32f, 17f, paint)
+                c.drawLine(32f, 32f, 44f, 38f, paint)
+                c.drawLine(24f, 6f, 40f, 6f, paint)
+            }
+            "invoice", "history" -> {
+                path.reset(); path.moveTo(17f, 9f); path.lineTo(42f, 9f); path.lineTo(49f, 16f)
+                path.lineTo(49f, 55f); path.lineTo(17f, 55f); path.close(); c.drawPath(path, paint)
+                c.drawLine(41f, 10f, 41f, 18f, paint); c.drawLine(41f, 18f, 48f, 18f, paint)
+                c.drawLine(24f, 28f, 42f, 28f, paint); c.drawLine(24f, 36f, 42f, 36f, paint)
+                c.drawLine(24f, 44f, 37f, 44f, paint)
+            }
+            "stats" -> {
+                c.drawLine(12f, 54f, 54f, 54f, paint)
+                rect.set(16f, 34f, 24f, 54f); c.drawRoundRect(rect, 2f, 2f, paint)
+                rect.set(28f, 23f, 36f, 54f); c.drawRoundRect(rect, 2f, 2f, paint)
+                rect.set(40f, 12f, 48f, 54f); c.drawRoundRect(rect, 2f, 2f, paint)
+            }
+            else -> {
+                c.drawCircle(32f, 32f, 20f, paint)
+                c.drawCircle(32f, 32f, 7f, paint)
+            }
+        }
+    }
+}
