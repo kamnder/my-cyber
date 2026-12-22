@@ -60,7 +60,8 @@ export function summarizeLedger(records: LedgerRecord[]) {
     if (record.kind === "session_income") {
       summary.sessionIncome += amount;
       summary.cashSessionIncome += amount;
-    } else if (record.kind === "drink_sale") summary.drinkIncome += amount;\n    else if (record.kind === "customer_charge") summary.sessionIncome += amount;
+    } else if (record.kind === "drink_sale") summary.drinkIncome += amount;
+    else if (record.kind === "customer_charge") summary.sessionIncome += amount;
     else if (record.kind === "customer_payment") summary.customerPayments += amount;
     else if (record.kind === "expense") summary.expenses += amount;
     else if (record.kind === "deposit") summary.deposits += amount;
