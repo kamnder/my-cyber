@@ -296,12 +296,28 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
           const remaining = getSessionRemainingMs(session, tick);
           const elapsed = Math.max(0, tick - session.startedAt);
           const expired = remaining === 0;
-          return <div className="active-session" key={session.id}>
-            <div><b>{session.deviceName}</b><small>جلسة نقدية · مضى {formatDuration(elapsed)}</small></div>
-            <strong className={expired ? "expired-time" : ""}>{remaining === null ? "مفتوحة" : expired ? "انتهى الوقت" : formatDuration(remaining)}</strong>
-            <small>التكلفة الحالية: {formatEgp(calculateSessionAmount(session, tick))}</small>
-            <div className="session-actions">{session.mode === "timed" && <button type="button" className="secondary-btn" disabled={busy} onClick={() => void extendSession(session)}>+15 دقيقة</button>}<button type="button" className="secondary-btn" disabled={busy} onClick={() => void finishSession(session)}>إنهاء وطباعة الفاتورة</button></div>
-          </div>;
+          const totalMs = session.mode === "timed" ? Math.max(1, Number(session.plannedMinutes ?? 0) * 60000) : 1;
+          const progress = remaining === null ? 100 : Math.max(0, Math.min(100, remaining / totalMs * 100));
+          const ringStyle = { background: `conic-gradient(#20b982 ${progress}%, #e9edf4 ${progress}%)` };
+          return <article className="timer-session-card" key={session.id}>
+            <div className="timer-session-head">
+              <div className="timer-device-icon"><Clock3 size={25}/></div>
+              <div className="timer-device-meta"><b>{session.deviceName}</b><small>{session.mode === "timed" ? "جلسة بوقت محدد" : "جلسة مفتوحة"} · بدأت منذ {formatDuration(elapsed)}</small></div>
+              <span className={expired ? "timer-state timer-state-expired" : "timer-state"}>{expired ? "انتهى الوقت" : "قيد التشغيل"}</span>
+            </div>
+            <div className="timer-main">
+              <div className="timer-ring" style={ringStyle}><div className="timer-ring-inner"><span>{remaining === null ? "∞" : expired ? "00:00" : formatDuration(remaining)}</span><small>{remaining === null ? "مفتوحة" : "الوقت المتبقي"}</small></div></div>
+              <div className="timer-metrics">
+                <div><small>التكلفة الحالية</small><strong>{formatEgp(calculateSessionAmount(session, tick))}</strong></div>
+                <div><small>مدة الاستخدام</small><strong>{formatDuration(elapsed)}</strong></div>
+                <div><small>حالة الشاشة</small><strong className="timer-screen-state"><i/> متصلة محلياً</strong></div>
+              </div>
+            </div>
+            <div className="timer-actions">
+              {session.mode === "timed" && <button type="button" className="timer-extend-btn" disabled={busy} onClick={() => void extendSession(session)}>+15 دقيقة</button>}
+              <button type="button" className="timer-finish-btn" disabled={busy} onClick={() => void finishSession(session)}>إنهاء الجلسة وطباعة الفاتورة</button>
+            </div>
+          </article>;
         })}
       </div>
     </div>
