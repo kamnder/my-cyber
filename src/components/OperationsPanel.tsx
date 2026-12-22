@@ -364,7 +364,7 @@ export default function OperationsPanel({ db, shopId, userId, shopName, shopLogo
         <p>شكراً لزيارتكم</p>
       </div> : <div className="receipt"><h1>{shopName || "MY CYBER"}</h1><h2>كشف معاملات المحل</h2>{ledger.map(item => <p key={item.id}>{item.note} — {formatEgp(item.amountPiasters)}</p>)}</div>}
     </div>
-    <DrinksPanel db={db} shopId={shopId} userId={userId} onSaleSaved={() => refresh(true)} />
+    <DrinksPanel db={db} shopId={shopId} userId={userId} sessions={sessions} onSaleSaved={() => refresh(true)} />
   </section>;
 }
 
