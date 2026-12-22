@@ -20,14 +20,20 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var currentTab = "home"
 
-    private val bg = Color.rgb(15, 18, 22)
-    private val panel = Color.rgb(27, 32, 38)
-    private val muted = Color.rgb(157, 166, 176)
-    private val white = Color.rgb(238, 241, 244)
-    private val accent = Color.rgb(117, 151, 139)
+    private val bg = Color.rgb(12, 17, 26)
+    private val panel = Color.rgb(24, 33, 47)
+    private val muted = Color.rgb(153, 169, 188)
+    private val white = Color.rgb(238, 245, 255)
+    private val accent = Color.rgb(35, 199, 165)
+    private val blue = Color.rgb(76, 139, 245)
+    private val violet = Color.rgb(151, 112, 245)
+    private val orange = Color.rgb(255, 177, 74)
+    private val danger = Color.rgb(244, 92, 112)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(12, 17, 26)
+        window.navigationBarColor = Color.rgb(12, 17, 26)
         buildShell()
         render()
         if (store.activeSessions().isNotEmpty()) SessionTimerService.start(this@MainActivity)
@@ -51,7 +57,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(12))
         }
-        listOf("الرئيسية" to "home", "الأجهزة" to "devices", "المشروبات" to "drinks", "السجل" to "history")
+        listOf("⌂  الرئيسية" to "home", "▣  الأجهزة" to "devices", "◈  المشروبات" to "drinks", "▤  السجل" to "history")
             .forEach { (title, key) ->
                 val b = button(title, if (currentTab == key) accent else panel) { currentTab = key; render() }
                 nav.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
@@ -313,11 +319,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun section(text: String) { content.addView(label(text, 17, white, true).apply { setPadding(0, dp(12), 0, dp(8)) }) }
+    private fun section(text: String) {
+        val glyph = when {
+            text.contains("جلس") || text.contains("تشغيل") -> "◉"
+            text.contains("جهاز") || text.contains("شاشة") -> "▣"
+            text.contains("مشروب") -> "◈"
+            text.contains("إيراد") || text.contains("سجل") -> "▤"
+            else -> "✦"
+        }
+        content.addView(label("$glyph   $text", 17, white, true).apply {
+            setPadding(0, dp(14), 0, dp(9))
+        })
+    }
     private fun card(build: LinearLayout.() -> Unit) {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = shape(panel, 16)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = shape(panel, 18)
         }
         box.build()
         val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
@@ -334,8 +351,24 @@ class MainActivity : Activity() {
         background = shape(Color.rgb(38, 44, 51), 10)
     }
     private fun button(text: String, color: Int, action: () -> Unit) = Button(this).apply {
-        this.text = text; isAllCaps = false; textSize = 13f; setTextColor(white)
-        background = shape(color, 12); setOnClickListener { action() }
+        val visualColor = when {
+            text.contains("إنهاء") || text.contains("حذف") || text.contains("إظلام") -> danger
+            text.contains("بدء") || text.contains("إضافة") || text.contains("اقتران") || text.contains("تأكيد") -> accent
+            text.contains("فحص") || text.contains("تمديد") -> blue
+            text.contains("تسجيل") || text.contains("حفظ") -> violet
+            text.contains("إظهار") -> blue
+            else -> if (color == accent) accent else Color.rgb(43, 58, 77)
+        }
+        this.text = text
+        isAllCaps = false
+        textSize = 13.5f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(if (visualColor == orange) Color.rgb(20, 25, 32) else Color.WHITE)
+        minHeight = dp(48)
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        elevation = dp(2).toFloat()
+        background = shape(visualColor, 14)
+        setOnClickListener { action() }
     }
     private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
