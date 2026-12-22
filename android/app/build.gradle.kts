@@ -10,8 +10,8 @@ android {
         applicationId = "com.kamnder.mycyber"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         externalNativeBuild {
             cmake {
@@ -19,9 +19,6 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
-        buildConfigField("String", "MY_CYBER_URL", "\"" + (providers.gradleProperty("MY_CYBER_URL").orNull ?: "") + "\"")
-        buildConfigField("String", "FIREBASE_ANDROID_APP_ID", "\"" + (providers.gradleProperty("FIREBASE_ANDROID_APP_ID").orNull ?: "") + "\"")
-        buildConfigField("String", "MY_CYBER_SHOP_ID", "\"" + (providers.gradleProperty("MY_CYBER_SHOP_ID").orNull ?: "") + "\"")
     }
     buildFeatures { buildConfig = true }
     compileOptions {
@@ -39,9 +36,6 @@ android {
 }
 
 dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
