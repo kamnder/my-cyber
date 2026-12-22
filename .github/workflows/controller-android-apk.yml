@@ -44,12 +44,37 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y protobuf-compiler
           protoc --version
-      - name: Build MY CYBER phone debug APK
+      - name: Build APK and run tests (retry Maven rate limits)
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app
-      - name: Run Android host unit tests
-        working-directory: android
-        run: gradle --no-daemon :app:testDebugUnitTest -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app
+        shell: bash
+        run: |
+          run_gradle() {
+            local task="$1"
+            local attempt=1
+            local max_attempts=5
+            while [ "$attempt" -le "$max_attempts" ]; do
+              echo "Gradle task $task — attempt $attempt/$max_attempts"
+              set +e
+              gradle --no-daemon "$task" -PMY_CYBER_URL=https://my-cyber-ashen.vercel.app 2>&1 | tee "/tmp/gradle-${attempt}.log"
+              local result=${PIPESTATUS[0]}
+              set -e
+              if [ "$result" -eq 0 ]; then return 0; fi
+              if ! grep -Eqi '429|Too Many Requests|HTTP 5[0-9][0-9]|Could not GET' "/tmp/gradle-${attempt}.log"; then
+                echo "Gradle failed for a non-transient reason; stopping retries."
+                return "$result"
+              fi
+              if [ "$attempt" -eq "$max_attempts" ]; then
+                echo "Maven repository remained unavailable after $max_attempts attempts."
+                return "$result"
+              fi
+              local delay=$((attempt * 30))
+              echo "Repository rate limit/server error; waiting ${delay}s before retry."
+              sleep "$delay"
+              attempt=$((attempt + 1))
+            done
+          }
+          run_gradle :app:assembleDebug
+          run_gradle :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
           name: my-cyber-phone-debug
