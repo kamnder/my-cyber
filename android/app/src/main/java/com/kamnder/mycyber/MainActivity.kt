@@ -61,6 +61,11 @@ class MainActivity : Activity() {
             SessionTimerService.start(this@MainActivity)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::content.isInitialized) render()
+    }
+
     private fun buildShell() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -714,7 +719,8 @@ class MainActivity : Activity() {
             val s = sessions.getJSONObject(i)
             card {
                 addView(label(s.optString("deviceName"), 16, white, true))
-                addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية", 12, muted))
+                addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية • تم تسجيلها", 12, if (s.optString("status") == "active") accent else muted))
+                if (s.has("endedAt")) addView(label("انتهت: " + clock(s.optLong("endedAt")), 11, muted))
                 addView(label("▤  الفاتورة  •  ${money(s.optLong("amountPiasters"))}", 13, muted))
             }
         }
@@ -744,8 +750,10 @@ class MainActivity : Activity() {
         section("آخر الجلسات المنتهية")
         finished.take(10).forEach { item -> card {
             addView(label(item.optString("deviceName"),15,white,true))
-            addView(label(money(item.optLong("amountPiasters")),14,orange))
+            addView(label("تم ترحيل الجلسة للإحصائيات والفاتورة",12,accent))
+            addView(label("قيمة الجلسة: " + money(item.optLong("amountPiasters")),14,orange))
             addView(label("بدأت: " + clock(item.optLong("startedAt")),11,muted))
+            if (item.has("endedAt")) addView(label("انتهت: " + clock(item.optLong("endedAt")),11,muted))
         } }
         if (finished.isEmpty()) card { addView(label("ستظهر النتائج بعد إنهاء أول جلسة.",13,muted)) }
     }
