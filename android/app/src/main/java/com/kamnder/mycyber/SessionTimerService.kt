@@ -42,7 +42,12 @@ class SessionTimerService : Service() {
                         var error = "لم يتم العثور على شاشة مقترنة بهذا الاسم."
                         try {
                             val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, command.deviceName)
-                            if (tv != null) {
+                            if (tv == null) {
+                                // A counter without a paired TV is valid: close its session locally
+                                // and retire the optional screen command without retrying forever.
+                                delivered = true
+                                android.util.Log.i(TAG, "No TV paired to " + command.deviceName + "; blackout skipped.")
+                            } else {
                                 repeat(3) { attempt ->
                                     if (!delivered) {
                                         runCatching {
