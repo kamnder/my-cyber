@@ -967,6 +967,7 @@ class MainActivity : Activity() {
             addView(label("صافي المحل: ${money(finance.optLong("net"))}", 19, accent, true))
         }
         section("آخر الجلسات")
+        renderSelectedInvoiceDeleteAction()
         val sessions = parse(store.sessionsJson())
         for (i in 0 until sessions.length()) {
             val s = sessions.getJSONObject(i)
@@ -976,13 +977,40 @@ class MainActivity : Activity() {
                 if (s.has("endedAt")) addView(label("انتهت: " + clock(s.optLong("endedAt")), 11, muted))
                 addView(label("▤  الفاتورة  •  ${money(s.optLong("amountPiasters"))}", 13, muted))
                 if (s.optString("status") == "finished") {
-                    addView(button("حذف الفاتورة 🔒", danger) { confirmInvoiceDelete(s.optString("id")) })
+                    addView(invoiceSelectionControl(s.optString("id")))
                 }
             }
         }
     }
 
-    private fun confirmInvoiceDelete(sessionId: String) {
+    private val selectedInvoiceIds = linkedSetOf<String>()
+
+    private fun invoiceSelectionControl(sessionId: String): CheckBox = CheckBox(this).apply {
+        text = "تحديد هذه الفاتورة للحذف"
+        setTextColor(muted)
+        buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+        isChecked = selectedInvoiceIds.contains(sessionId)
+        setOnCheckedChangeListener { _, checked ->
+            if (checked) selectedInvoiceIds.add(sessionId) else selectedInvoiceIds.remove(sessionId)
+            render()
+        }
+    }
+
+    private fun renderSelectedInvoiceDeleteAction() {
+        if (selectedInvoiceIds.isEmpty()) return
+        card {
+            addView(label("تم تحديد ${selectedInvoiceIds.size} فاتورة", 14, white, true))
+            addView(button("حذف المحدد 🔒", danger) { confirmSelectedInvoiceDelete() })
+            addView(button("إلغاء التحديد", panel) { selectedInvoiceIds.clear(); render() })
+        }
+    }
+
+    private fun confirmSelectedInvoiceDelete() {
+        val ids = selectedInvoiceIds.toList()
+        if (ids.isEmpty()) {
+            toast("حدد فاتورة واحدة على الأقل أولاً.")
+            return
+        }
         val password = EditText(this).apply {
             hint = "كلمة مرور الحذف"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -991,11 +1019,11 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), 0)
-            addView(label("أدخل كلمة المرور لتأكيد حذف الفاتورة نهائياً.", 13, muted))
+            addView(label("سيتم حذف ${ids.size} فاتورة نهائياً من السجلات والإيرادات. أدخل كلمة المرور للمتابعة.", 13, muted))
             addView(password)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("تأكيد حذف الفاتورة")
-            .setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حذف", null).create()
+        val dialog = AlertDialog.Builder(this).setTitle("تأكيد حذف الفواتير المحددة")
+            .setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حذف المحدد", null).create()
         dialog.setOnShowListener {
             applyDarkDialog(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(danger)
@@ -1005,11 +1033,12 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 runCatching {
-                    store.deleteInvoice(sessionId)
+                    store.deleteInvoices(ids)
+                    selectedInvoiceIds.clear()
                     dialog.dismiss()
-                    toast("تم حذف الفاتورة وسجلاتها من الإيرادات.")
+                    toast("تم حذف ${ids.size} فاتورة وسجلاتها من الإيرادات.")
                     render()
-                }.onFailure { toast(it.message ?: "تعذر حذف الفاتورة.") }
+                }.onFailure { toast(it.message ?: "تعذر حذف الفواتير المحددة.") }
             }
         }
         dialog.show()
@@ -1062,6 +1091,7 @@ class MainActivity : Activity() {
             addView(label("الإحصائيات محسوبة من سجلات الشهر المحدد فقط.", 11, muted))
         }
         section("جلسات هذا الشهر")
+        renderSelectedInvoiceDeleteAction()
         val rows = parse(store.sessionsJson())
         val finished = (0 until rows.length()).map { rows.getJSONObject(it) }
             .filter { it.optString("status") == "finished" && it.optLong("endedAt") >= start && it.optLong("endedAt") < end }
@@ -1071,7 +1101,7 @@ class MainActivity : Activity() {
             addView(label("بدأت: " + fullDate(item.optLong("startedAt")),11,muted))
             if (item.has("endedAt")) addView(label("انتهت: " + fullDate(item.optLong("endedAt")),11,muted))
             addView(button("عرض الفاتورة كاملة", blue) { showInvoiceDialog(item.optString("id")) })
-            addView(button("حذف الفاتورة 🔒", danger) { confirmInvoiceDelete(item.optString("id")) })
+            addView(invoiceSelectionControl(item.optString("id")))
         } }
         if (finished.isEmpty()) card { addView(label("لا توجد جلسات منتهية في هذا الشهر حتى الآن.",13,muted)) }
     }
