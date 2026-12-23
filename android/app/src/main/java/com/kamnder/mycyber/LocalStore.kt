@@ -15,7 +15,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 4) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -46,6 +46,9 @@ class LocalStore private constructor(context: Context) :
             currency TEXT NOT NULL DEFAULT 'EGP')""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS shifts (id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL, employee_name TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, status TEXT NOT NULL DEFAULT 'open')""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS shifts_status ON shifts(status)")
         db.execSQL("CREATE INDEX IF NOT EXISTS sessions_status_end ON sessions(status, ends_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS ledger_occurred_at ON ledger(occurred_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS drink_orders_session ON drink_orders(session_id)")
@@ -56,8 +59,71 @@ class LocalStore private constructor(context: Context) :
         // Additive migration: preserve all existing sessions, devices and ledger rows.
         createCoreTables(db)
         if (oldVersion < 4) db.execSQL("ALTER TABLE sessions ADD COLUMN play_mode TEXT NOT NULL DEFAULT 'single'")
+        if (oldVersion < 5) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS shifts (id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL, employee_name TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, status TEXT NOT NULL DEFAULT 'open')""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS shifts_status ON shifts(status)")
+        }
     }
 
+    fun addEmployee(name: String) {
+        require(name.isNotBlank()) { "اكتب اسم الموظف." }
+        writableDatabase.insertOrThrow("employees", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("name", name.trim()); put("active", 1); put("created_at", System.currentTimeMillis())
+        })
+    }
+    fun employeesJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("employees", null, "active=1", null, null, null, "name COLLATE NOCASE ASC").use { c ->
+            while (c.moveToNext()) out.put(JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id"))).put("name", c.getString(c.getColumnIndexOrThrow("name"))))
+        }
+        return out.toString()
+    }
+    fun removeEmployee(id: String) {
+        val open = readableDatabase.rawQuery("SELECT COUNT(*) FROM shifts WHERE employee_id=? AND status='open'", arrayOf(id)).use { it.moveToFirst(); it.getInt(0) }
+        require(open == 0) { "أغلق شيفت الموظف أولاً." }
+        writableDatabase.update("employees", ContentValues().apply { put("active", 0) }, "id=?", arrayOf(id))
+    }
+    fun openShift(employeeId: String): JSONObject {
+        val db = writableDatabase; db.beginTransaction()
+        try {
+            val count = db.rawQuery("SELECT COUNT(*) FROM shifts WHERE status='open'", null).use { it.moveToFirst(); it.getInt(0) }
+            require(count == 0) { "يوجد شيفت مفتوح. أغلقه أولاً." }
+            val name = db.query("employees", arrayOf("name"), "id=? AND active=1", arrayOf(employeeId), null, null, null).use { cur -> require(cur.moveToFirst()) { "الموظف غير موجود." }; cur.getString(0) }
+            val now = System.currentTimeMillis(); val id = UUID.randomUUID().toString()
+            db.insertOrThrow("shifts", null, ContentValues().apply { put("id",id); put("employee_id",employeeId); put("employee_name",name); put("opened_at",now); put("status","open") })
+            db.setTransactionSuccessful()
+            return JSONObject().put("id",id).put("employeeId",employeeId).put("employeeName",name).put("openedAt",now)
+        } finally { db.endTransaction() }
+    }
+    fun closeShift(): JSONObject {
+        val db = writableDatabase
+        val row = db.query("shifts", null, "status='open'", null, null, null, "opened_at DESC", "1").use { cur ->
+            require(cur.moveToFirst()) { "لا يوجد شيفت مفتوح." }
+            JSONObject().put("id",cur.getString(cur.getColumnIndexOrThrow("id"))).put("employeeName",cur.getString(cur.getColumnIndexOrThrow("employee_name"))).put("openedAt",cur.getLong(cur.getColumnIndexOrThrow("opened_at")))
+        }
+        val now = System.currentTimeMillis()
+        val changed = db.update("shifts", ContentValues().apply { put("closed_at",now); put("status","closed") }, "id=? AND status='open'", arrayOf(row.getString("id")))
+        require(changed == 1) { "تعذر إغلاق الشيفت." }
+        return row.put("closedAt",now).put("status","closed")
+    }
+    fun activeShiftJson(): String {
+        val out = readableDatabase.query("shifts", null, "status='open'", null, null, null, "opened_at DESC", "1").use { cur ->
+            if (!cur.moveToFirst()) JSONObject() else JSONObject().put("id",cur.getString(cur.getColumnIndexOrThrow("id"))).put("employeeId",cur.getString(cur.getColumnIndexOrThrow("employee_id"))).put("employeeName",cur.getString(cur.getColumnIndexOrThrow("employee_name"))).put("openedAt",cur.getLong(cur.getColumnIndexOrThrow("opened_at")))
+        }
+        return out.toString()
+    }
+    fun shiftsJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("shifts", null, null, null, null, null, "opened_at DESC", "500").use { cur ->
+            while (cur.moveToNext()) {
+                val item = JSONObject().put("id",cur.getString(cur.getColumnIndexOrThrow("id"))).put("employeeName",cur.getString(cur.getColumnIndexOrThrow("employee_name"))).put("openedAt",cur.getLong(cur.getColumnIndexOrThrow("opened_at"))).put("status",cur.getString(cur.getColumnIndexOrThrow("status")))
+                if (!cur.isNull(cur.getColumnIndexOrThrow("closed_at"))) item.put("closedAt",cur.getLong(cur.getColumnIndexOrThrow("closed_at")))
+                out.put(item)
+            }
+        }
+        return out.toString()
+    }
     fun upsertDevice(name: String, type: String, rate: Long = 0L) {
         require(name.isNotBlank() && rate >= 0)
         val exists = readableDatabase.query("devices", arrayOf("id"), "name=?",
