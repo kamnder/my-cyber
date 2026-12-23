@@ -133,7 +133,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(nav, HorizontalScrollView.LayoutParams(-2, -2))
+            addView(nav, android.view.ViewGroup.LayoutParams(-2, -2))
         }
         val scroll = ScrollView(this).apply { setFillViewport(true) }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
