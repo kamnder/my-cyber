@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 685" role="img" aria-labelledby="title">
+<title id="title">شعار MY CYBER</title>
+<defs>
+ <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5ffcff"/><stop offset=".45" stop-color="#087cff"/><stop offset="1" stop-color="#1437d9"/></linearGradient>
+ <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#aebbd8"/></linearGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="shadow"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="8"/><feComponentTransfer><feFuncA type="linear" slope=".8"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="900" height="685" rx="60" fill="#030817"/>
+<circle cx="450" cy="345" r="300" fill="none" stroke="#087cff" stroke-width="5" opacity=".55" filter="url(#glow)"/>
+<path d="M115 185 L300 130 L600 130 L785 185 L620 170 L280 170 Z" fill="url(#blue)" stroke="#24eaff" stroke-width="5" filter="url(#glow)"/>
+<path d="M345 115 L450 15 L555 115 L515 105 L490 55 L450 95 L410 55 L385 105 Z" fill="url(#blue)" stroke="#8dfaff" stroke-width="8" filter="url(#glow)"/>
+<path d="M280 235 Q450 190 620 235 L680 480 Q450 565 220 480 Z" fill="#06112d" stroke="#126bff" stroke-width="7" opacity=".9"/>
+<text x="450" y="325" text-anchor="middle" direction="rtl" font-family="Arial, sans-serif" font-size="108" font-weight="900" fill="url(#white)" stroke="#18264a" stroke-width="7" paint-order="stroke" filter="url(#shadow)">تعال العب</text>
+<text x="450" y="475" text-anchor="middle" direction="rtl" font-family="Arial, sans-serif" font-size="155" font-weight="900" fill="url(#blue)" stroke="#061b65" stroke-width="9" paint-order="stroke" filter="url(#glow)">قيم</text>
+<path d="M345 560 L555 560" stroke="#08cfff" stroke-width="8" stroke-linecap="round" filter="url(#glow)"/>
+<g transform="translate(450 610)" fill="#07162d" stroke="#35dfff" stroke-width="8" filter="url(#glow)">
+ <path d="M-105 -25 Q-120 -55 -145 -45 Q-165 -38 -180 20 Q-190 65 -165 75 Q-140 85 -115 48 L-90 20 L90 20 L115 48 Q140 85 165 75 Q190 65 180 20 Q165 -38 145 -45 Q120 -55 105 -25 Z"/>
+ <path d="M-135 -5 h45 M-112 -27 v45" stroke-width="10" stroke-linecap="round"/>
+ <circle cx="112" cy="-12" r="10" fill="#35dfff"/><circle cx="142" cy="12" r="10" fill="#35dfff"/>
+ <circle cx="-50" cy="30" r="16" fill="none"/><circle cx="50" cy="30" r="16" fill="none"/>
+</g>
+</svg>
