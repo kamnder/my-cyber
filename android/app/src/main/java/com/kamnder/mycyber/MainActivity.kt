@@ -22,6 +22,15 @@ class MainActivity : Activity() {
     private var currentTab = "home"
     private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
+    private var sessionReceiverRegistered = false
+    private val sessionFinishedReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            if (intent?.action != SessionTimerService.ACTION_SESSION_FINISHED) return
+            val device = intent.getStringExtra("deviceName").orEmpty()
+            render()
+            toast(if (device.isBlank()) "انتهت الجلسة وتم تحديث الإحصائيات." else "انتهت جلسة $device وتم تسجيلها في الإحصائيات.")
+        }
+    }
 
     private val bg = Color.rgb(10, 13, 28)
     private val panel = Color.rgb(25, 30, 55)
@@ -38,6 +47,14 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.rgb(12, 17, 26)
         window.navigationBarColor = Color.rgb(12, 17, 26)
         buildShell()
+        val finishedFilter = android.content.IntentFilter(SessionTimerService.ACTION_SESSION_FINISHED)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(sessionFinishedReceiver, finishedFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(sessionFinishedReceiver, finishedFilter)
+        }
+        sessionReceiverRegistered = true
         render()
         store.resetFailedTvLockCommands()
         if (store.activeSessions().isNotEmpty() || store.hasPendingTvLockCommands())
@@ -182,15 +199,22 @@ class MainActivity : Activity() {
         val active = store.activeSessions()
         card {
             addView(label("مركز القيادة", 12, muted))
-            addView(label(if (active.isEmpty()) "لا توجد جلسة قيد التشغيل" else "الجلسة الحالية", 14, white, true))
-            val gauge = SessionGaugeView(this@MainActivity).apply {
-                showSession(active.firstOrNull()?.deviceName, active.firstOrNull()?.startedAt,
-                    active.firstOrNull()?.endsAt)
+            addView(label(if (active.isEmpty()) "لا توجد جلسة قيد التشغيل" else "${active.size} جلسة تعمل الآن", 16, white, true))
+            addView(label("لكل جهاز عداد مستقل • جميع المؤقتات تعمل بالتوازي", 12, muted))
+        }
+        active.forEach { session ->
+            card {
+                addView(label(session.deviceName, 18, white, true))
+                addView(label(if (session.endsAt == null) "جلسة مفتوحة" else "متبقي حتى ${clock(session.endsAt)}", 12, orange))
+                val gauge = SessionGaugeView(this@MainActivity).apply {
+                    showSession(session.deviceName, session.startedAt, session.endsAt)
+                }
+                addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
+                addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
+                addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
+                    finishSessionAndBlackout(session.id, session.deviceName)
+                })
             }
-            addView(gauge, LinearLayout.LayoutParams(-1, dp(226)))
-            addView(label("${active.size} جلسة نشطة  •  المؤقّت محلي على الهاتف", 12, muted).apply {
-                gravity = Gravity.CENTER
-            })
         }
         section("بدء جلسة")
         val devices = parse(store.devicesJson())
@@ -857,6 +881,10 @@ class MainActivity : Activity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {
+        if (sessionReceiverRegistered) {
+            runCatching { unregisterReceiver(sessionFinishedReceiver) }
+            sessionReceiverRegistered = false
+        }
         io.shutdown()
         super.onDestroy()
     }
