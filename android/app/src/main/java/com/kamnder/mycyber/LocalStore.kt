@@ -402,7 +402,7 @@ class LocalStore private constructor(context: Context) :
 
     fun expensesJson(): String {
         val out = JSONArray()
-        readableDatabase.query("expenses", null, null, null, null, null, "occurred_at DESC", "1000").use { c ->
+        readableDatabase.query("expenses", null, null, null, null, null, "occurred_at DESC", null).use { c ->
             while (c.moveToNext()) {
                 val item = JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
                     .put("category", c.getString(c.getColumnIndexOrThrow("category")))
