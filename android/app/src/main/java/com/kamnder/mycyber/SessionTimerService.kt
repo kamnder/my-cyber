@@ -30,6 +30,8 @@ class SessionTimerService : Service() {
                     val finished = store.finishSession(session.id, deadline)
                     if (finished != null) {
                         android.util.Log.i(TAG, "Session expired locally; durable TV lock command queued: " + session.deviceName)
+                        sendBroadcast(Intent(ACTION_SESSION_FINISHED).setPackage(packageName)
+                            .putExtra("sessionId", session.id).putExtra("deviceName", session.deviceName))
                     }
                 }
             }
@@ -151,6 +153,7 @@ class SessionTimerService : Service() {
 
     companion object {
         const val ACTION_START = "com.kamnder.mycyber.START_SESSION_MONITOR"
+        const val ACTION_SESSION_FINISHED = "com.kamnder.mycyber.SESSION_FINISHED"
         private const val TAG = "MY_CYBER_TIMER"
         private const val CHANNEL_ID = "my_cyber_session_timer"
         private const val NOTIFICATION_ID = 4108
