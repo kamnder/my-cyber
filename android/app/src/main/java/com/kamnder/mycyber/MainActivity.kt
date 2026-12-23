@@ -219,143 +219,158 @@ class MainActivity : Activity() {
         }
     }
     private fun renderHome() {
-        section("لوحة التشغيل")
-        val active = store.activeSessions()
+        section("لوحة العدادات")
+        val devices = parse(store.devicesJson())
+        val activeByDevice = store.activeSessions().associateBy { it.deviceName }
+        val activeCount = activeByDevice.size
         card {
             addView(label("مركز القيادة", 12, muted))
-            addView(label(if (active.isEmpty()) "لا توجد جلسة قيد التشغيل" else "${active.size} جلسة تعمل الآن", 16, white, true))
-            addView(label("لكل جهاز عداد مستقل • جميع المؤقتات تعمل بالتوازي", 12, muted))
+            addView(label(if (activeCount == 0) "كل العدادات جاهزة" else "\${activeCount} عداد يعمل الآن", 17, white, true))
+            addView(label("كل جهاز له عداده وإعداداته وفاتورته المستقلة", 12, muted))
         }
-        active.forEach { session ->
-            card {
-                addView(label(session.deviceName, 18, white, true))
-                addView(label(if (session.endsAt == null) "جلسة مفتوحة" else "متبقي حتى ${clock(session.endsAt)}", 12, orange))
-                val gauge = SessionGaugeView(this@MainActivity).apply {
-                    showSession(session.deviceName, session.startedAt, session.endsAt)
-                }
-                addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
-                addView(sessionDrinkControls(session.id))
-                addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
-                addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
-                    finishSessionAndBlackout(session.id, session.deviceName)
-                })
-            }
-        }
-        section("بدء جلسة")
-        val devices = parse(store.devicesJson())
+
         if (devices.length() == 0) {
             card {
-                addView(label("ابدأ بإضافة جهاز لعب", 17, white, true))
-                addView(label("يمكنك استخدام النظام بالكامل دون ربط أي شاشة. ربط MY CYBER TV اختياري.", 13, muted))
-                addView(button("＋ إضافة جهاز بدون شاشة", violet) { addLocalDeviceDialog() })
+                addView(label("لا توجد أجهزة مضافة", 17, white, true))
+                addView(label("أضف أجهزة اللعب لتظهر هنا كعدادات جاهزة. ربط الشاشة اختياري.", 13, muted))
+                addView(button("＋ إضافة جهاز", violet) { addLocalDeviceDialog() })
                 addView(button("ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
             }
             return
         }
-        val names = (0 until devices.length()).map { devices.getJSONObject(it).optString("name") }
-        val device = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
-        }
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        lateinit var singleMode: Button
-        lateinit var multiMode: Button
-        singleMode = button("◉  سنجل", accent) { selectedPlayMode = "single"; updateModeButtons(singleMode, multiMode) }
-        multiMode = button("◎  ملتي", panel) { selectedPlayMode = "multi"; updateModeButtons(singleMode, multiMode) }
-        singleMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
-        multiMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-        modeRow.addView(singleMode); modeRow.addView(multiMode)
-        updateModeButtons(singleMode, multiMode)
-        var durationMode = "fixed"
-        val durationPicker = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                durationOptions.map { it.first })
-            setSelection(3)
-        }
-        val durationLabel = label("المدة بالساعات العشرية", 13, muted)
-        val durationModeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val fixedDurationButton = button("مدة محددة", accent) {}
-        val openDurationButton = button("OPEN • مفتوح", panel) {}
-        fixedDurationButton.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
-        openDurationButton.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-        durationModeRow.addView(fixedDurationButton)
-        durationModeRow.addView(openDurationButton)
-        fun selectDurationMode(mode: String) {
-            durationMode = mode
-            val isOpen = mode == "open"
-            fixedDurationButton.background = shape(if (isOpen) panel else accent, 14)
-            fixedDurationButton.setTextColor(if (isOpen) muted else Color.rgb(8, 25, 27))
-            openDurationButton.background = shape(if (isOpen) violet else panel, 14)
-            openDurationButton.setTextColor(if (isOpen) Color.WHITE else muted)
-            durationPicker.visibility = if (isOpen) View.GONE else View.VISIBLE
-            durationLabel.visibility = if (isOpen) View.GONE else View.VISIBLE
-        }
-        fixedDurationButton.setOnClickListener { selectDurationMode("fixed") }
-        openDurationButton.setOnClickListener { selectDurationMode("open") }
-        selectDurationMode("fixed")
-        val rate = field("سعر الساعة بالجنيه (محفوظ لهذا الجهاز)")
-        fun storedRate(name: String): Long {
-            for (i in 0 until devices.length()) {
-                val item = devices.getJSONObject(i)
-                if (item.optString("name") == name) return item.optLong("hourlyRatePiasters")
-            }
-            return 0L
-        }
-        fun showStoredRate(position: Int) {
-            val cents = storedRate(names.getOrNull(position).orEmpty())
-            rate.setText(if (cents == 0L) "" else String.format(java.util.Locale.US, "%.2f", cents / 100.0))
-        }
-        showStoredRate(device.selectedItemPosition)
-        device.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                showStoredRate(position)
+
+        for (i in 0 until devices.length()) {
+            val item = devices.getJSONObject(i)
+            val name = item.optString("name")
+            val type = item.optString("type")
+            val session = activeByDevice[name]
+            card {
+                addView(label(name, 19, white, true))
+                addView(label(if (type.equals("screen", true) || type.equals("tv", true)) "شاشة مرتبطة" else "جهاز لعب", 11, muted))
+                if (session != null) {
+                    addView(label(if (session.endsAt == null) "OPEN • جلسة مفتوحة" else "جلسة نشطة • تنتهي \${clock(session.endsAt)}", 13, orange, true))
+                    addView(label(if (session.playMode == "multi") "◎ ملتي" else "◉ سنجل", 12, violet))
+                    val gauge = SessionGaugeView(this@MainActivity).apply {
+                        showSession(session.deviceName, session.startedAt, session.endsAt)
+                    }
+                    addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
+                    addView(label("سعر الساعة: \${money(session.hourlyRatePiasters)}", 12, muted))
+                    addView(sessionDrinkControls(session.id))
+                    addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
+                    addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
+                        finishSessionAndBlackout(session.id, session.deviceName)
+                    })
+                } else {
+                    addView(label("العداد جاهز • لا توجد جلسة", 12, accent, true))
+                    var playMode = "single"
+                    val modeRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                    }
+                    lateinit var singleButton: Button
+                    lateinit var multiButton: Button
+                    singleButton = button("◉ سنجل", accent) {
+                        playMode = "single"
+                        updateModeButtons(singleButton, multiButton)
+                    }
+                    multiButton = button("◎ ملتي", panel) {
+                        playMode = "multi"
+                        updateModeButtons(singleButton, multiButton)
+                    }
+                    singleButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) }
+                    multiButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                    modeRow.addView(singleButton)
+                    modeRow.addView(multiButton)
+                    updateModeButtons(singleButton, multiButton)
+                    addView(label("نوع اللعب", 12, muted))
+                    addView(modeRow)
+
+                    var durationMode = "fixed"
+                    val durationPicker = Spinner(this@MainActivity).apply {
+                        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                            durationOptions.map { it.first })
+                        setSelection(3.coerceAtMost(durationOptions.lastIndex))
+                    }
+                    val durationLabel = label("المدة", 12, muted)
+                    val durationModeRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                    }
+                    val fixedButton = button("مدة محددة", accent) {}
+                    val openButton = button("OPEN • مفتوح", panel) {}
+                    fixedButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) }
+                    openButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                    durationModeRow.addView(fixedButton)
+                    durationModeRow.addView(openButton)
+                    fun chooseDuration(mode: String) {
+                        durationMode = mode
+                        val open = mode == "open"
+                        fixedButton.background = shape(if (open) panel else accent, 14)
+                        fixedButton.setTextColor(if (open) muted else Color.rgb(8, 25, 27))
+                        openButton.background = shape(if (open) violet else panel, 14)
+                        openButton.setTextColor(if (open) Color.WHITE else muted)
+                        durationPicker.visibility = if (open) View.GONE else View.VISIBLE
+                        durationLabel.visibility = if (open) View.GONE else View.VISIBLE
+                    }
+                    fixedButton.setOnClickListener { chooseDuration("fixed") }
+                    openButton.setOnClickListener { chooseDuration("open") }
+                    chooseDuration("fixed")
+                    addView(label("نظام الجلسة", 12, muted))
+                    addView(durationModeRow)
+                    addView(durationLabel)
+                    addView(durationPicker)
+
+                    val rate = field("سعر الساعة")
+                    val savedRate = item.optLong("hourlyRatePiasters")
+                    rate.setText(if (savedRate == 0L) "" else String.format(java.util.Locale.US, "%.2f", savedRate / 100.0))
+                    addView(label("سعر الساعة بالجنيه • محفوظ لهذا الجهاز", 12, muted))
+                    addView(rate)
+                    addView(button("حفظ السعر", panel) {
+                        val value = rate.text.toString().trim().toDoubleOrNull()
+                        if (value == null || value < 0) {
+                            toast("أدخل سعر ساعة صحيحاً."); return@button
+                        }
+                        runCatching {
+                            store.setDeviceRate(name, (value * 100).toLong())
+                            toast("تم حفظ سعر \${name}.")
+                            render()
+                        }.onFailure { toast(it.message ?: "تعذر حفظ السعر.") }
+                    })
+                    addView(button("▶ بدء الجلسة", accent) {
+                        val duration = if (durationMode == "open") null
+                            else durationOptions.getOrNull(durationPicker.selectedItemPosition)?.second
+                        val value = rate.text.toString().trim().toDoubleOrNull()
+                        if (value == null || value < 0 || (durationMode == "fixed" && duration == null)) {
+                            toast("راجع سعر الساعة والمدة."); return@button
+                        }
+                        runCatching {
+                            val hourlyRate = (value * 100).toLong()
+                            store.setDeviceRate(name, hourlyRate)
+                            store.startSession(name, duration, hourlyRate, playMode)
+                            SessionTimerService.start(this@MainActivity)
+                            status.text = "تم حفظ الجلسة على الهاتف"
+                            io.execute {
+                                val result = runCatching {
+                                    TvLocalClient.findByDeviceName(this@MainActivity, name)?.let {
+                                        TvLocalClient.command(it, "SET_ACTIVE")
+                                    }
+                                }
+                                runOnUiThread {
+                                    toast(if (result.isSuccess && result.getOrNull() != null)
+                                        "بدأت الجلسة وتم إظهار الشاشة."
+                                    else "بدأت الجلسة محلياً؛ الشاشة غير متصلة أو لم يصل تأكيدها.")
+                                    render()
+                                }
+                            }
+                        }.onFailure { toast(it.message ?: "تعذر بدء الجلسة.") }
+                    })
+                }
             }
         }
         card {
-            addView(label("نوع اللعب", 13, muted)); addView(modeRow)
-            addView(label("الشاشة", 13, muted)); addView(device)
-            addView(label("نظام الجلسة", 13, muted)); addView(durationModeRow)
-            addView(durationLabel); addView(durationPicker)
-            addView(label("سعر الساعة", 13, muted)); addView(rate)
-            addView(button("بدء الجلسة وإظهار الشاشة", accent) {
-                val selected = device.selectedItem?.toString().orEmpty()
-                val duration = if (durationMode == "open") null else durationOptions.getOrNull(durationPicker.selectedItemPosition)?.second
-                val price = ((rate.text.toString().trim().toDoubleOrNull() ?: 0.0) * 100).toLong()
-                if (selected.isBlank() || rate.text.toString().isBlank() || price < 0 || (durationMode == "fixed" && duration == null)) {
-                    toast("اختر الجهاز والمدة واكتب سعر الساعة بشكل صحيح."); return@button
-                }
-                runCatching {
-                    store.setDeviceRate(selected, price)
-                    val session = store.startSession(selected, duration, price, selectedPlayMode)
-                    SessionTimerService.start(this@MainActivity)
-                    status.text = "تم حفظ الجلسة على الهاتف"
-                    io.execute {
-                        val result = runCatching {
-                            TvLocalClient.findByDeviceName(this@MainActivity, selected)?.let { TvLocalClient.command(it, "SET_ACTIVE") }
-                        }
-                        runOnUiThread {
-                            toast(if (result.isSuccess && result.getOrNull() != null) "بدأت الجلسة وتم إظهار الشاشة." else "بدأت الجلسة محلياً؛ تعذّر تأكيد أمر الشاشة.")
-                            render()
-                        }
-                    }
-                }.onFailure { toast(it.message ?: "تعذر بدء الجلسة.") }
-            })
-        }
-        section("الجلسات الحالية")
-        if (active.isEmpty()) card { addView(label("لا توجد جلسات نشطة حالياً.", 14, muted)) }
-        active.forEach { session ->
-            card {
-                addView(label(session.deviceName, 18, white, true))
-                addView(label(if (session.endsAt == null) "جلسة مفتوحة" else "تنتهي: ${clock(session.endsAt)}", 13, muted))
-                addView(label("بدأت: ${clock(session.startedAt)}", 12, muted))
-                addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
-                addView(button("إنهاء الجلسة وإظلام الشاشة", panel) {
-                    finishSessionAndBlackout(session.id, session.deviceName)
-                })
-            }
+            addView(label("إدارة الأجهزة والشاشات", 13, muted))
+            addView(button("＋ إضافة جهاز", violet) { addLocalDeviceDialog() })
+            addView(button("ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
         }
     }
 
