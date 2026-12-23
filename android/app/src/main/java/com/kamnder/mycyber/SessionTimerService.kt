@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import java.util.concurrent.Executors
 
 /** Keeps timed sessions alive independently of the WebView/activity lifecycle. */
@@ -18,6 +19,7 @@ class SessionTimerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val store by lazy { LocalStore.get(applicationContext) }
+    private var cpuWakeLock: PowerManager.WakeLock? = null
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
@@ -27,10 +29,22 @@ class SessionTimerService : Service() {
                     val finished = store.finishSession(session.id, deadline)
                     if (finished != null) {
                         io.execute {
-                            runCatching {
-                                TvLocalClient.findByDeviceName(this@SessionTimerService, session.deviceName)
-                                    ?.let { TvLocalClient.command(it, "SET_BLACK") }
-                            }.onFailure { android.util.Log.e(TAG, "Could not black out paired TV", it) }
+                            val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, session.deviceName)
+                            if (tv != null) {
+                                var delivered = false
+                                repeat(10) { attempt ->
+                                    if (!delivered) {
+                                        delivered = runCatching {
+                                            TvLocalClient.command(tv, "SET_BLACK")
+                                            true
+                                        }.getOrDefault(false)
+                                        if (!delivered && attempt < 9) Thread.sleep(2000L)
+                                    }
+                                }
+                                if (!delivered) android.util.Log.e(TAG, "TV blackout command failed after retries: " + session.deviceName)
+                            } else {
+                                android.util.Log.w(TAG, "No paired MY CYBER TV matches device: " + session.deviceName)
+                            }
                         }
                     }
                 }
@@ -49,6 +63,11 @@ class SessionTimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        cpuWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MY_CYBER:SessionTimer").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -63,6 +82,8 @@ class SessionTimerService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         io.shutdown()
+        cpuWakeLock?.let { if (it.isHeld) it.release() }
+        cpuWakeLock = null
         super.onDestroy()
     }
 
