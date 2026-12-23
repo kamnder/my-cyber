@@ -631,7 +631,7 @@ class MainActivity : Activity() {
                 addView(label(java.text.SimpleDateFormat("yyyy/MM/dd • hh:mm a", java.util.Locale("ar")).format(java.util.Date(item.optLong("occurredAt"))), 11, muted))
                 addView(button("✎  تعديل المصروف", blue) { expenseDialog(item) })
                 addView(button("⌫  حذف المصروف", panel) {
-                    AlertDialog.Builder(this).setTitle("حذف المصروف؟")
+                    AlertDialog.Builder(this@MainActivity).setTitle("حذف المصروف؟")
                         .setMessage("سيتم حذف السجل من حسابات المصروفات والصافي.")
                         .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
                             runCatching { store.deleteExpense(item.optString("id")); render() }
