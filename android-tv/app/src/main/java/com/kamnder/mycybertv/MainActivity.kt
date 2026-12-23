@@ -56,12 +56,38 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
-        setContentView(ImageView(this).apply {
-            setImageResource(R.drawable.lock_screen)
-            scaleType = ImageView.ScaleType.FIT_XY
-            contentDescription = "MY CYBER lock screen"
-            setBackgroundColor(android.graphics.Color.BLACK)
-        })
+        val background = android.graphics.Color.rgb(12, 16, 24)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 32, 48, 32)
+            setBackgroundColor(background)
+        }
+        val brand = TextView(this).apply {
+            text = "MY CYBER"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.18f
+            setTextColor(android.graphics.Color.rgb(0, 220, 190))
+        }
+        val headline = TextView(this).apply {
+            text = "الوقت خلص"
+            textSize = 42f
+            gravity = Gravity.CENTER
+            setPadding(0, 28, 0, 12)
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        val message = TextView(this).apply {
+            text = "سلّم الدراعات وحاسب"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 28)
+            setTextColor(android.graphics.Color.rgb(255, 190, 70))
+        }
+        root.addView(brand)
+        root.addView(headline)
+        root.addView(message)
+        setContentView(root)
     }
 
     private fun showSetupScreen() {
