@@ -78,10 +78,17 @@ class SessionTimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        val power = getSystemService(POWER_SERVICE) as PowerManager
-        cpuWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MY_CYBER:SessionTimer").apply {
-            setReferenceCounted(false)
-            acquire()
+        // WakeLock is an optimization only. Never let a permission/device policy
+        // failure crash the timer service or close the whole application.
+        runCatching {
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            cpuWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MY_CYBER:SessionTimer").apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L)
+            }
+        }.onFailure {
+            cpuWakeLock = null
+            android.util.Log.e(TAG, "WakeLock unavailable; continuing timer without it", it)
         }
     }
 
