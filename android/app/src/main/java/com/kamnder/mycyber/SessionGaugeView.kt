@@ -55,7 +55,7 @@ class SessionGaugeView @JvmOverloads constructor(
         deviceName = name ?: "جاهز لبدء جلسة"
         startedAt = start ?: 0L
         endsAt = end
-        active = name != null
+        active = name != null && start != null
         totalDuration = if (start != null && end != null) (end - start).coerceAtLeast(1L) else 1L
         if (active) handler.post(ticker)
         invalidate()
