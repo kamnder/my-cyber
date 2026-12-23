@@ -20,7 +20,7 @@ class SessionTimerService : Service() {
     private val io = Executors.newSingleThreadExecutor()
     private val store by lazy { LocalStore.get(applicationContext) }
     private var cpuWakeLock: PowerManager.WakeLock? = null
-    @Volatile private var pendingTvCommands = 0
+    private val inFlightTvCommands = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val tick: Runnable = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
@@ -29,48 +29,52 @@ class SessionTimerService : Service() {
                 if (deadline != null && now >= deadline) {
                     val finished = store.finishSession(session.id, deadline)
                     if (finished != null) {
-                        pendingTvCommands++
-                        io.execute {
-                            try {
-                                val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, session.deviceName)
-                                if (tv != null) {
-                                    var delivered = false
-                                    repeat(10) { attempt ->
-                                        if (!delivered) {
-                                            delivered = runCatching {
-                                                TvLocalClient.command(tv, "SET_BLACK")
-                                                true
-                                            }.getOrDefault(false)
-                                            if (!delivered && attempt < 9) Thread.sleep(2000L)
-                                        }
+                        android.util.Log.i(TAG, "Session expired locally; durable TV lock command queued: " + session.deviceName)
+                    }
+                }
+            }
+            store.pendingTvLockCommands().forEach { command ->
+                if (inFlightTvCommands.add(command.id)) {
+                    io.execute {
+                        var delivered = false
+                        var error = "لم يتم العثور على شاشة مقترنة بهذا الاسم."
+                        try {
+                            val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, command.deviceName)
+                            if (tv != null) {
+                                repeat(3) { attempt ->
+                                    if (!delivered) {
+                                        runCatching {
+                                            TvLocalClient.command(tv, "SET_BLACK")
+                                            delivered = true
+                                        }.onFailure { error = it.message ?: "فشل اتصال الشاشة." }
+                                        if (!delivered && attempt < 2) Thread.sleep(1500L)
                                     }
-                                    if (!delivered) android.util.Log.e(TAG, "TV blackout command failed after retries: " + session.deviceName)
-                                } else {
-                                    android.util.Log.w(TAG, "No paired MY CYBER TV matches device: " + session.deviceName)
-                                }
-                            } finally {
-                                handler.post {
-                                    pendingTvCommands = (pendingTvCommands - 1).coerceAtLeast(0)
-                                    handler.removeCallbacks(tick)
-                                    handler.post(tick)
                                 }
                             }
+                        } catch (e: Exception) {
+                            error = e.message ?: "تعذر إرسال أمر الشاشة."
+                        }
+                        store.recordTvLockAttempt(command.id, delivered, error)
+                        if (!delivered) android.util.Log.e(TAG, "TV blackout attempt failed for " + command.deviceName + ": " + error)
+                        handler.post {
+                            inFlightTvCommands.remove(command.id)
+                            handler.removeCallbacks(tick)
+                            handler.post(tick)
                         }
                     }
                 }
             }
             val active = store.activeSessions()
-            if (active.isEmpty() && pendingTvCommands == 0) {
+            val queued = store.hasPendingTvLockCommands() || inFlightTvCommands.isNotEmpty()
+            if (active.isEmpty() && !queued) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             } else {
-                if (pendingTvCommands > 0) {
+                if (queued) {
                     getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification("جارٍ إرسال أمر الشاشة السوداء..."))
-                } else {
-                    updateNotification(active.size)
-                }
-                handler.postDelayed(this, 1000L)
+                        .notify(NOTIFICATION_ID, notification("جارٍ تأكيد إظلام الشاشة تلقائياً..."))
+                } else updateNotification(active.size)
+                handler.postDelayed(this, 1500L)
             }
         }
     }
