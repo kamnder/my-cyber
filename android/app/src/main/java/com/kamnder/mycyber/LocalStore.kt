@@ -17,10 +17,11 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 8) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 9) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
+        ensureDefaultCounters(db)
     }
 
     private fun createCoreTables(db: SQLiteDatabase) {
@@ -91,7 +92,28 @@ class LocalStore private constructor(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS sessions_shift ON sessions(shift_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS ledger_shift ON ledger(shift_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS drink_orders_shift ON drink_orders(shift_id)")
+        ensureDefaultCounters(db)
     }
+
+    private fun ensureDefaultCounters(db: SQLiteDatabase) {
+        val count = db.rawQuery("SELECT COUNT(*) FROM devices", null).use { it.moveToFirst(); it.getInt(0) }
+        if (count > 0) return
+        val now = System.currentTimeMillis()
+        for (number in 1..4) {
+            val name = "PS4 $number"
+            db.insertOrThrow("devices", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString())
+                put("name", name)
+                put("type", "PlayStation 4")
+                put("hourly_rate_piasters", 0L)
+                put("created_at", now)
+            })
+        }
+    }
+
+    fun hasDevice(name: String): Boolean = readableDatabase.query(
+        "devices", arrayOf("id"), "name=?", arrayOf(name.trim()), null, null, null
+    ).use { it.moveToFirst() }
 
     fun addEmployee(name: String) {
         require(name.isNotBlank()) { "اكتب اسم الموظف." }
@@ -211,6 +233,9 @@ class LocalStore private constructor(context: Context) :
         require(durationMinutes == null || durationMinutes in 1..1440)
         val now = System.currentTimeMillis()
         val db = writableDatabase
+        val alreadyActive = db.query("sessions", arrayOf("id"), "device_name=? AND status='active'",
+            arrayOf(deviceName), null, null, null).use { it.moveToFirst() }
+        require(!alreadyActive) { "يوجد مؤقّت نشط بالفعل لهذا العداد." }
         val shiftId = currentOpenShiftId(db)
         val row = LocalSession(UUID.randomUUID().toString(), deviceName, now,
             durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active", playMode, shiftId)
