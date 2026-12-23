@@ -232,9 +232,9 @@ class MainActivity : Activity() {
         if (devices.length() == 0) {
             card {
                 addView(label("لا توجد أجهزة مضافة", 17, white, true))
-                addView(label("أضف أجهزة اللعب لتظهر هنا كعدادات جاهزة. ربط الشاشة اختياري.", 13, muted))
-                addView(button("＋ إضافة جهاز", violet) { addLocalDeviceDialog() })
-                addView(button("ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
+                addView(label("العدادات تُنشأ تلقائياً. يمكنك إضافة عداد آخر أو ربط شاشة بأي عداد عند الحاجة.", 13, muted))
+                addView(button("＋ إضافة عداد", violet) { addLocalDeviceDialog() })
+                addView(button("ربط شاشة بعداد موجود (اختياري)", blue) { pairingDialog() })
             }
             return
         }
@@ -246,7 +246,7 @@ class MainActivity : Activity() {
             val session = activeByDevice[name]
             card {
                 addView(label(name, 19, white, true))
-                addView(label(if (type.equals("screen", true) || type.equals("tv", true)) "شاشة مرتبطة" else "جهاز لعب", 11, muted))
+                addView(label("عداد مستقل • $type", 11, muted))
                 if (session != null) {
                     addView(label(if (session.endsAt == null) "OPEN • جلسة مفتوحة" else "جلسة نشطة • تنتهي ${clock(session.endsAt)}", 13, orange, true))
                     addView(label(if (session.playMode == "multi") "◎ ملتي" else "◉ سنجل", 12, violet))
@@ -271,7 +271,7 @@ class MainActivity : Activity() {
                     lateinit var multiButton: Button
                     singleButton = button("◉ سنجل", accent) {
                         playMode = "single"
-                        updateModeButtons(singleButton, multiButton)
+                        updateModeButtons(singleButton, multiButton, playMode)
                     }
                     multiButton = button("◎ ملتي", panel) {
                         playMode = "multi"
@@ -358,7 +358,7 @@ class MainActivity : Activity() {
                                 runOnUiThread {
                                     toast(if (result.isSuccess && result.getOrNull() != null)
                                         "بدأت الجلسة وتم إظهار الشاشة."
-                                    else "بدأت الجلسة محلياً؛ الشاشة غير متصلة أو لم يصل تأكيدها.")
+                                    else "بدأت الجلسة على العداد محلياً؛ لا توجد شاشة مقترنة به أو لم يصل تأكيدها.")
                                     render()
                                 }
                             }
@@ -368,9 +368,9 @@ class MainActivity : Activity() {
             }
         }
         card {
-            addView(label("إدارة الأجهزة والشاشات", 13, muted))
-            addView(button("＋ إضافة جهاز", violet) { addLocalDeviceDialog() })
-            addView(button("ربط شاشة MY CYBER TV (اختياري)", blue) { pairingDialog() })
+            addView(label("إدارة العدادات والشاشات", 13, muted))
+            addView(button("＋ إضافة عداد", violet) { addLocalDeviceDialog() })
+            addView(button("ربط شاشة بعداد موجود (اختياري)", blue) { pairingDialog() })
         }
     }
 
@@ -585,25 +585,25 @@ class MainActivity : Activity() {
 
     private fun pairingDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val name = field("اسم الشاشة (مثلاً TV 1)")
+        val name = field("اسم العداد المراد ربط الشاشة به (مثلاً PS4 1)")
         val host = field("عنوان IP للشاشة")
         val pin = field("رمز الاقتران المكوّن من 6 أرقام")
         box.addView(name); box.addView(host); box.addView(pin)
-        val dialog = AlertDialog.Builder(this).setTitle("ربط شاشة MY CYBER TV").setView(box)
+        val dialog = AlertDialog.Builder(this).setTitle("ربط شاشة بعداد موجود").setView(box)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("اقتران", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val n = name.text.toString().trim(); val h = host.text.toString().trim(); val p = pin.text.toString().trim()
                 if (n.isBlank() || h.isBlank() || !p.matches(Regex("^[0-9]{6}$"))) { toast("أكمل البيانات ورمز الاقتران."); return@setOnClickListener }
+                if (!store.hasDevice(n)) { toast("العداد غير موجود. اختر اسماً من لوحة العدادات أولاً."); return@setOnClickListener }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                 io.execute {
                     val result = runCatching { TvLocalClient.pair(h, p, n).also { TvLocalClient.save(this, it) } }
                     runOnUiThread {
                         dialog.dismiss()
                         result.onSuccess {
-                            runCatching { store.upsertDevice(n, "SMART_TV") }
-                            toast("تم اقتران الشاشة وحفظها على الهاتف."); render()
+                            toast("تم ربط الشاشة بالعداد $n. تشغيل الجلسة لا يحتاج هذا الربط."); render()
                         }.onFailure { toast(it.message ?: "فشل الاقتران.") }
                     }
                 }
@@ -937,8 +937,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateModeButtons(single: Button, multi: Button) {
-        val isSingle = selectedPlayMode == "single"
+    private fun updateModeButtons(single: Button, multi: Button, mode: String) {
+        val isSingle = mode == "single"
         single.background = shape(if (isSingle) accent else panel, 14)
         multi.background = shape(if (!isSingle) violet else panel, 14)
         single.setTextColor(if (isSingle) Color.rgb(8, 25, 27) else muted)
