@@ -275,13 +275,13 @@ class MainActivity : Activity() {
                     }
                     multiButton = button("◎ ملتي", panel) {
                         playMode = "multi"
-                        updateModeButtons(singleButton, multiButton)
+                        updateModeButtons(singleButton, multiButton, playMode)
                     }
                     singleButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) }
                     multiButton.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                     modeRow.addView(singleButton)
                     modeRow.addView(multiButton)
-                    updateModeButtons(singleButton, multiButton)
+                    updateModeButtons(singleButton, multiButton, playMode)
                     addView(label("نوع اللعب", 12, muted))
                     addView(modeRow)
 
