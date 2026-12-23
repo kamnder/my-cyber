@@ -59,7 +59,7 @@ class GlowIconView(context: Context, private val kind: String) : View(context) {
     }
 
     private fun drawSymbol(c: Canvas) {
-        when (kind) {
+        when {
             kind.startsWith("drink") -> {
                 path.reset(); path.moveTo(24f, 12f); path.lineTo(40f, 12f); path.lineTo(38f, 22f)
                 path.lineTo(43f, 27f); path.lineTo(43f, 52f); path.quadTo(43f, 56f, 39f, 56f)
@@ -69,32 +69,32 @@ class GlowIconView(context: Context, private val kind: String) : View(context) {
                 c.drawCircle(28f, 31f, 1.5f, paint); c.drawCircle(34f, 28f, 1.5f, paint)
                 c.drawCircle(38f, 32f, 1.5f, paint)
             }
-            "device" -> {
+            kind == "device" -> {
                 rect.set(9f, 13f, 55f, 48f); c.drawRoundRect(rect, 6f, 6f, paint)
                 c.drawLine(21f, 55f, 43f, 55f, paint); c.drawLine(32f, 48f, 32f, 55f, paint)
                 c.drawCircle(46f, 20f, 2f, paint)
             }
-            "timer", "session", "home" -> {
+            kind in setOf("timer", "session", "home") -> {
                 c.drawCircle(32f, 32f, 22f, paint)
                 c.drawLine(32f, 32f, 32f, 17f, paint)
                 c.drawLine(32f, 32f, 44f, 38f, paint)
                 c.drawLine(24f, 6f, 40f, 6f, paint)
             }
-            "timer_15", "timer_30", "timer_60", "timer_120" -> {
+            kind in setOf("timer_15", "timer_30", "timer_60", "timer_120") -> {
                 c.drawCircle(32f, 32f, 22f, paint)
                 c.drawLine(32f, 32f, 32f, 17f, paint)
                 c.drawLine(32f, 32f, 44f, 38f, paint)
                 c.drawLine(24f, 6f, 40f, 6f, paint)
                 c.drawCircle(32f, 32f, 3f, paint)
             }
-            "invoice", "history" -> {
+            kind in setOf("invoice", "history") -> {
                 path.reset(); path.moveTo(17f, 9f); path.lineTo(42f, 9f); path.lineTo(49f, 16f)
                 path.lineTo(49f, 55f); path.lineTo(17f, 55f); path.close(); c.drawPath(path, paint)
                 c.drawLine(41f, 10f, 41f, 18f, paint); c.drawLine(41f, 18f, 48f, 18f, paint)
                 c.drawLine(24f, 28f, 42f, 28f, paint); c.drawLine(24f, 36f, 42f, 36f, paint)
                 c.drawLine(24f, 44f, 37f, 44f, paint)
             }
-            "stats" -> {
+            kind == "stats" -> {
                 c.drawLine(12f, 54f, 54f, 54f, paint)
                 rect.set(16f, 34f, 24f, 54f); c.drawRoundRect(rect, 2f, 2f, paint)
                 rect.set(28f, 23f, 36f, 54f); c.drawRoundRect(rect, 2f, 2f, paint)
