@@ -22,6 +22,25 @@ class MainActivity : Activity() {
     private var currentTab = "home"
     private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
+    private val durationOptions = listOf(
+        "0.25 ساعة • ربع ساعة (15 دقيقة)" to 15,
+        "0.50 ساعة • نصف ساعة (30 دقيقة)" to 30,
+        "0.75 ساعة • 45 دقيقة" to 45,
+        "1.00 ساعة • ساعة كاملة" to 60,
+        "1.25 ساعة • ساعة و15 دقيقة" to 75,
+        "1.50 ساعة • ساعة ونصف" to 90,
+        "1.75 ساعة • ساعة و45 دقيقة" to 105,
+        "2.00 ساعة • ساعتان" to 120,
+        "2.50 ساعة • ساعتان ونصف" to 150,
+        "3.00 ساعات" to 180,
+        "4.00 ساعات" to 240,
+        "5.00 ساعات" to 300,
+        "6.00 ساعات" to 360,
+        "8.00 ساعات" to 480,
+        "10.00 ساعات" to 600,
+        "12.00 ساعة" to 720,
+        "24.00 ساعة" to 1440
+    )
     private var sessionReceiverRegistered = false
     private val sessionFinishedReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
@@ -245,8 +264,36 @@ class MainActivity : Activity() {
         multiMode.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
         modeRow.addView(singleMode); modeRow.addView(multiMode)
         updateModeButtons(singleMode, multiMode)
-        val minutes = field("مدة الجلسة بالدقائق (60 دقيقة افتراضياً)")
-        minutes.setText("60")
+        var durationMode = "fixed"
+        val durationPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                durationOptions.map { it.first })
+            setSelection(3)
+        }
+        val durationLabel = label("المدة بالساعات العشرية", 13, muted)
+        val durationModeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val fixedDurationButton = button("مدة محددة", accent) {}
+        val openDurationButton = button("OPEN • مفتوح", panel) {}
+        fixedDurationButton.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
+        openDurationButton.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+        durationModeRow.addView(fixedDurationButton)
+        durationModeRow.addView(openDurationButton)
+        fun selectDurationMode(mode: String) {
+            durationMode = mode
+            val isOpen = mode == "open"
+            fixedDurationButton.background = shape(if (isOpen) panel else accent, 14)
+            fixedDurationButton.setTextColor(if (isOpen) muted else Color.rgb(8, 25, 27))
+            openDurationButton.background = shape(if (isOpen) violet else panel, 14)
+            openDurationButton.setTextColor(if (isOpen) Color.WHITE else muted)
+            durationPicker.visibility = if (isOpen) View.GONE else View.VISIBLE
+            durationLabel.visibility = if (isOpen) View.GONE else View.VISIBLE
+        }
+        fixedDurationButton.setOnClickListener { selectDurationMode("fixed") }
+        openDurationButton.setOnClickListener { selectDurationMode("open") }
+        selectDurationMode("fixed")
         val rate = field("سعر الساعة بالجنيه (محفوظ لهذا الجهاز)")
         fun storedRate(name: String): Long {
             for (i in 0 until devices.length()) {
@@ -269,14 +316,15 @@ class MainActivity : Activity() {
         card {
             addView(label("نوع اللعب", 13, muted)); addView(modeRow)
             addView(label("الشاشة", 13, muted)); addView(device)
-            addView(label("المدة", 13, muted)); addView(minutes)
+            addView(label("نظام الجلسة", 13, muted)); addView(durationModeRow)
+            addView(durationLabel); addView(durationPicker)
             addView(label("سعر الساعة", 13, muted)); addView(rate)
             addView(button("بدء الجلسة وإظهار الشاشة", accent) {
                 val selected = device.selectedItem?.toString().orEmpty()
-                val duration = minutes.text.toString().trim().toIntOrNull()
+                val duration = if (durationMode == "open") null else durationOptions.getOrNull(durationPicker.selectedItemPosition)?.second
                 val price = ((rate.text.toString().trim().toDoubleOrNull() ?: 0.0) * 100).toLong()
-                if (selected.isBlank() || rate.text.toString().isBlank() || price < 0 || (minutes.text.isNotBlank() && (duration == null || duration !in 1..1440))) {
-                    toast("اختر الشاشة واكتب السعر وتأكد من مدة الجلسة."); return@button
+                if (selected.isBlank() || rate.text.toString().isBlank() || price < 0 || (durationMode == "fixed" && duration == null)) {
+                    toast("اختر الجهاز والمدة واكتب سعر الساعة بشكل صحيح."); return@button
                 }
                 runCatching {
                     store.setDeviceRate(selected, price)
@@ -347,17 +395,26 @@ class MainActivity : Activity() {
     }
 
     private fun extendSessionDialog(sessionId: String) {
-        val minutes = field("عدد دقائق التمديد")
-        minutes.setText("30")
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                durationOptions.map { it.first })
+            setSelection(1)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(label("اختر مدة الإضافة بالساعات العشرية", 13, muted))
+            addView(picker)
+        }
         AlertDialog.Builder(this).setTitle("تمديد وقت الجلسة")
-            .setMessage("سيتم تحديث موعد الإغلاق تلقائياً، وتظل الشاشة ظاهرة حتى انتهاء الوقت الجديد.")
-            .setView(minutes).setNegativeButton("إلغاء", null)
+            .setMessage("تُضاف المدة إلى الوقت المتبقي. في جلسة OPEN يبدأ العد التنازلي من لحظة التمديد.")
+            .setView(box).setNegativeButton("إلغاء", null)
             .setPositiveButton("تمديد", null).create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val value = minutes.text.toString().toIntOrNull()
-                        if (value == null || value !in 1..1440) {
-                            toast("أدخل مدة من دقيقة إلى 1440 دقيقة."); return@setOnClickListener
+                        val value = durationOptions.getOrNull(picker.selectedItemPosition)?.second
+                        if (value == null) {
+                            toast("اختر مدة صحيحة للتمديد."); return@setOnClickListener
                         }
                         runCatching {
                             val end = store.extendSession(sessionId, value)
