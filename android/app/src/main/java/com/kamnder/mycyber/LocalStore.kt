@@ -15,7 +15,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 6) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 7) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -48,6 +48,11 @@ class LocalStore private constructor(context: Context) :
             key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS shifts (id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL, employee_name TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, status TEXT NOT NULL DEFAULT 'open')""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS expenses (
+            id TEXT PRIMARY KEY NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
+            amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, shift_id TEXT)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS expenses_occurred_at ON expenses(occurred_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS expenses_shift ON expenses(shift_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS shifts_status ON shifts(status)")
         db.execSQL("CREATE INDEX IF NOT EXISTS sessions_status_end ON sessions(status, ends_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS ledger_occurred_at ON ledger(occurred_at)")
@@ -68,6 +73,13 @@ class LocalStore private constructor(context: Context) :
             db.execSQL("ALTER TABLE sessions ADD COLUMN shift_id TEXT")
             db.execSQL("ALTER TABLE ledger ADD COLUMN shift_id TEXT")
             db.execSQL("ALTER TABLE drink_orders ADD COLUMN shift_id TEXT")
+        }
+        if (oldVersion < 7) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS expenses (
+                id TEXT PRIMARY KEY NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
+                amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, shift_id TEXT)""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS expenses_occurred_at ON expenses(occurred_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS expenses_shift ON expenses(shift_id)")
         }
         db.execSQL("CREATE INDEX IF NOT EXISTS sessions_shift ON sessions(shift_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS ledger_shift ON ledger(shift_id)")
@@ -360,12 +372,60 @@ class LocalStore private constructor(context: Context) :
         return array.toString()
     }
 
+    fun addExpense(category: String, description: String, amountPiasters: Long) {
+        require(category.isNotBlank()) { "اختر تصنيف المصروف." }
+        require(description.isNotBlank()) { "اكتب وصف المصروف." }
+        require(amountPiasters > 0L) { "قيمة المصروف يجب أن تكون أكبر من صفر." }
+        val db = writableDatabase
+        db.insertOrThrow("expenses", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("category", category.trim())
+            put("description", description.trim()); put("amount_piasters", amountPiasters)
+            put("occurred_at", System.currentTimeMillis())
+            val shiftId = currentOpenShiftId(db)
+            if (shiftId == null) putNull("shift_id") else put("shift_id", shiftId)
+        })
+    }
+
+    fun updateExpense(id: String, category: String, description: String, amountPiasters: Long) {
+        require(category.isNotBlank() && description.isNotBlank() && amountPiasters > 0L)
+        val changed = writableDatabase.update("expenses", ContentValues().apply {
+            put("category", category.trim()); put("description", description.trim())
+            put("amount_piasters", amountPiasters)
+        }, "id=?", arrayOf(id))
+        require(changed == 1) { "سجل المصروف غير موجود." }
+    }
+
+    fun deleteExpense(id: String) {
+        val changed = writableDatabase.delete("expenses", "id=?", arrayOf(id))
+        require(changed == 1) { "سجل المصروف غير موجود." }
+    }
+
+    fun expensesJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("expenses", null, null, null, null, null, "occurred_at DESC", "1000").use { c ->
+            while (c.moveToNext()) {
+                val item = JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
+                    .put("category", c.getString(c.getColumnIndexOrThrow("category")))
+                    .put("description", c.getString(c.getColumnIndexOrThrow("description")))
+                    .put("amountPiasters", c.getLong(c.getColumnIndexOrThrow("amount_piasters")))
+                    .put("occurredAt", c.getLong(c.getColumnIndexOrThrow("occurred_at")))
+                if (!c.isNull(c.getColumnIndexOrThrow("shift_id"))) item.put("shiftId", c.getString(c.getColumnIndexOrThrow("shift_id")))
+                out.put(item)
+            }
+        }
+        return out.toString()
+    }
+
     fun financeJson(): String {
         val db = readableDatabase
         fun sum(kind: String): Long = db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM ledger WHERE kind=?",
             arrayOf(kind)).use { it.moveToFirst(); it.getLong(0) }
-        return JSONObject().put("sessionIncome", sum("session_income"))
-            .put("drinkIncome", sum("drink_sale")).toString()
+        val sessions = sum("session_income")
+        val drinks = sum("drink_sale")
+        val expenses = db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM expenses", null).use { it.moveToFirst(); it.getLong(0) }
+        return JSONObject().put("sessionIncome", sessions).put("drinkIncome", drinks)
+            .put("totalIncome", sessions + drinks).put("expenses", expenses)
+            .put("net", sessions + drinks - expenses).toString()
     }
 
     private fun currentOpenShiftId(db: SQLiteDatabase): String? =
@@ -388,7 +448,9 @@ class LocalStore private constructor(context: Context) :
             .put("sessionIncome", sessionIncome).put("drinkIncome", drinkIncome)
             .put("totalIncome", sessionIncome + drinkIncome)
             .put("sessionCount", sessionCount).put("closedSessionCount", closedSessions)
-            .put("drinkOrderCount", orderCount).put("net", sessionIncome + drinkIncome)
+            .put("drinkOrderCount", orderCount)
+            .put("expenseTotal", db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM expenses WHERE shift_id=?", arrayOf(shiftId)).use { it.moveToFirst(); it.getLong(0) })
+            .put("net", sessionIncome + drinkIncome - db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM expenses WHERE shift_id=?", arrayOf(shiftId)).use { it.moveToFirst(); it.getLong(0) })
             .toString()
     }
 
