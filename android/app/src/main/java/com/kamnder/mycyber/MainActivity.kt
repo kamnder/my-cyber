@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         navButtons.clear()
         listOf(Triple("الرئيسية", "home", "home"), Triple("الجلسات", "sessions", "timer"),
             Triple("الأجهزة", "devices", "device"), Triple("المشروبات", "drinks", "drink"),
-            Triple("الفواتير", "history", "invoice"))
+            Triple("الفواتير", "history", "invoice"), Triple("الإحصائيات", "stats", "stats"), Triple("الإعدادات", "settings", "settings"))
             .forEach { (title, key, iconKind) ->
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -79,7 +79,8 @@ class MainActivity : Activity() {
                 navButtons[key] = tile
                 nav.addView(tile, LinearLayout.LayoutParams(0, dp(66), 1f).apply { marginEnd = dp(5) })
             }
-        root.addView(nav)
+        val navScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(nav) }
+        root.addView(navScroll)
         val scroll = ScrollView(this).apply { setFillViewport(true) }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         scroll.addView(content)
@@ -98,7 +99,10 @@ class MainActivity : Activity() {
             "sessions" -> renderSessions()
             "devices" -> renderDevices()
             "drinks" -> renderDrinks()
-            else -> renderHistory()
+            "history" -> renderHistory()
+            "stats" -> renderStats()
+            "settings" -> renderSettings()
+            else -> renderHome()
         }
     }
 
@@ -541,6 +545,75 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderStats() {
+        section("الإحصائيات والأداء")
+        val finance = org.json.JSONObject(store.financeJson())
+        val rows = parse(store.sessionsJson())
+        val finished = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("status") == "finished" }
+        val sessionsIncome = finance.optLong("sessionIncome")
+        val drinksIncome = finance.optLong("drinkIncome")
+        metricCard("إجمالي الإيرادات", money(sessionsIncome + drinksIncome), "stats")
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        metrics.addView(metricTile("الجلسات", money(sessionsIncome), accent), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
+        metrics.addView(metricTile("المشروبات", money(drinksIncome), blue), LinearLayout.LayoutParams(0,-2,1f))
+        content.addView(metrics)
+        val count = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        count.addView(metricTile("جلسات منتهية", finished.size.toString(), orange), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
+        count.addView(metricTile("جلسات نشطة", store.activeSessions().size.toString(), violet), LinearLayout.LayoutParams(0,-2,1f))
+        content.addView(count)
+        val average = if (finished.isEmpty()) 0L else finished.sumOf { it.optLong("amountPiasters") } / finished.size
+        card { addView(label("متوسط الفاتورة",13,muted)); addView(label(money(average),22,white,true)); addView(label("من واقع البيانات المحفوظة على الهاتف.",11,muted)) }
+        section("آخر الجلسات المنتهية")
+        finished.take(10).forEach { item -> card {
+            addView(label(item.optString("deviceName"),15,white,true))
+            addView(label(money(item.optLong("amountPiasters")),14,orange))
+            addView(label("بدأت: " + clock(item.optLong("startedAt")),11,muted))
+        } }
+        if (finished.isEmpty()) card { addView(label("ستظهر النتائج بعد إنهاء أول جلسة.",13,muted)) }
+    }
+
+    private fun renderSettings() {
+        section("إعدادات النظام")
+        card {
+            addView(GlowIconView(this,"settings"),LinearLayout.LayoutParams(dp(52),dp(52)))
+            addView(label("MY CYBER • الوضع المحلي",18,white,true))
+            addView(label("تطبيق Android أصلي دون WebView أو حساب سحابي. البيانات محفوظة محلياً على الهاتف.",13,muted))
+        }
+        val deviceCount=parse(store.devicesJson()).length()
+        val drinkCount=parse(store.drinksJson()).length()
+        val tvCount=TvLocalClient.load(this).size
+        val sessionCount=parse(store.sessionsJson()).length()
+        card {
+            addView(label("حالة البيانات المحلية",16,white,true))
+            addView(label("الأجهزة: $deviceCount",13,muted))
+            addView(label("المشروبات: $drinkCount",13,muted))
+            addView(label("الشاشات المقترنة: $tvCount",13,muted))
+            addView(label("سجلات الجلسات: $sessionCount",13,muted))
+            addView(label("الحفظ يتم مباشرة على الهاتف.",11,accent))
+        }
+        card {
+            addView(label("الشاشات الذكية",16,white,true))
+            addView(label("الاتصال عبر Wi-Fi المحلية أو نقطة اتصال الهاتف، ولا يتطلب إنترنت. ربط الشاشة اختياري.",13,muted))
+            addView(button("إدارة الأجهزة والشاشات",violet) { currentTab="devices"; render() })
+        }
+        card { addView(label("المطور KAMNDER",13,muted,true)) }
+    }
+
+    private fun metricCard(title:String,value:String,icon:String) {
+        card {
+            addView(GlowIconView(this@MainActivity,icon),LinearLayout.LayoutParams(dp(42),dp(42)))
+            addView(label(title,12,muted))
+            addView(label(value,24,white,true))
+        }
+    }
+
+    private fun metricTile(title:String,value:String,tint:Int): LinearLayout = LinearLayout(this).apply {
+        orientation=LinearLayout.VERTICAL
+        setPadding(dp(13),dp(14),dp(13),dp(14))
+        background=shape(panel,18).apply { setStroke(dp(1),Color.argb(145,Color.red(tint),Color.green(tint),Color.blue(tint))) }
+        addView(label(title,11,muted)); addView(label(value,16,tint,true))
+    }
+
     private fun updateNavSelection() {
         navButtons.forEach { (key, view) ->
             val selected = key == currentTab
@@ -598,7 +671,7 @@ class MainActivity : Activity() {
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         setSingleLine(true); minHeight = dp(54)
         setPadding(dp(16), dp(12), dp(16), dp(12))
-        background = shape(Color.rgb(35, 39, 69), 15).apply { setStroke(dp(1), Color.rgb(73, 82, 135)) }
+        background = shape(Color.rgb(31, 38, 64), 15).apply { setStroke(dp(1), Color.rgb(86, 105, 157)) }
     }
     private fun button(text: String, color: Int, action: () -> Unit) = Button(this).apply {
         val visualColor = when {
