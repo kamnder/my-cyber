@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private var currentTab = "home"
     private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
+    private var activeSessionManagementDialog: AlertDialog? = null
+    private val securityPrefs by lazy { getSharedPreferences("my_cyber_security", MODE_PRIVATE) }
     private var statsMonthOffset = 0
     private val durationOptions = listOf(
         "0.25 ساعة • ربع ساعة (15 دقيقة)" to 15,
@@ -332,7 +334,7 @@ class MainActivity : Activity() {
     private fun showFixedDurationDialog(deviceName: String, playMode: String, rate: Long) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
         val picker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, durationOptions.map { it.first }); setSelection(3) }
-        val mins = listOf(15, 30, 60, 120); val names = listOf("ربع ساعة", "نصف ساعة", "ساعة", "ساعتان")
+        val mins = listOf(30, 60, 120); val names = listOf("نصف ساعة", "ساعة", "ساعتان")
         val tints = listOf(accent, blue, violet, orange); val tiles = mutableListOf<LinearLayout>()
         val grid = GridLayout(this).apply { columnCount = 4; useDefaultMargins = false; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         fun selectPreset(value: Int) { tiles.forEachIndexed { i, tile -> val chosen = mins[i] == value
@@ -379,6 +381,8 @@ class MainActivity : Activity() {
         box.addView(button("＋ تمديد الوقت", blue) { extendSessionDialog(session.id) })
         box.addView(button("إنهاء الجلسة وإظهار الفاتورة", danger) { finishSessionAndBlackout(session.id, deviceName) })
         val dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(ScrollView(this).apply { addView(box) }).setPositiveButton("إغلاق", null).create()
+        activeSessionManagementDialog = dialog
+        dialog.setOnDismissListener { if (activeSessionManagementDialog === dialog) activeSessionManagementDialog = null }
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
     }
 
@@ -517,12 +521,24 @@ class MainActivity : Activity() {
             .setPositiveButton("تم", null).create()
         invoiceDialog.setOnShowListener {
             applyDarkDialog(invoiceDialog)
+            invoiceDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                invoiceDialog.dismiss()
+                closeSessionManagementAfterInvoice()
+            }
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                if (!isFinishing && invoiceDialog.isShowing) invoiceDialog.dismiss()
+                if (!isFinishing && invoiceDialog.isShowing) {
+                    invoiceDialog.dismiss()
+                    closeSessionManagementAfterInvoice()
+                }
             }, 12_000L)
         }
         invoiceDialog.show()
     }
+    private fun closeSessionManagementAfterInvoice() {
+        activeSessionManagementDialog?.dismiss()
+        activeSessionManagementDialog = null
+    }
+
     private fun renderDevices() {
         section("الأجهزة والشاشات")
         card {
@@ -984,7 +1000,7 @@ class MainActivity : Activity() {
             applyDarkDialog(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(danger)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (password.text.toString() != "omer123") {
+                if (passwordHash(password.text.toString()) != storedInvoicePasswordHash()) {
                     password.error = "كلمة المرور غير صحيحة"
                     return@setOnClickListener
                 }
@@ -1080,11 +1096,59 @@ class MainActivity : Activity() {
             addView(label("الحفظ يتم مباشرة على الهاتف.",11,accent))
         }
         card {
+            addView(label("حماية الفواتير",16,white,true))
+            addView(label("غيّر كلمة مرور حذف الفواتير. التغيير يتطلب كلمة المرور الحالية وتأكيد الجديدة.",13,muted))
+            addView(button("تغيير كلمة المرور",blue) { changeInvoicePasswordDialog() })
+        }
+        card {
             addView(label("الشاشات الذكية",16,white,true))
             addView(label("الاتصال عبر Wi-Fi المحلية أو نقطة اتصال الهاتف، ولا يتطلب إنترنت. ربط الشاشة اختياري.",13,muted))
             addView(button("إدارة الأجهزة والشاشات",violet) { currentTab="devices"; render() })
         }
         card { addView(label("المطور KAMNDER",13,muted,true)) }
+    }
+
+    private fun passwordHash(value: String): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { byte -> "%02x".format(byte) }
+
+    private fun storedInvoicePasswordHash(): String =
+        securityPrefs.getString("invoice_delete_password_hash", null) ?: passwordHash("omer123")
+
+    private fun changeInvoicePasswordDialog() {
+        fun passwordField(hintText: String) = EditText(this).apply {
+            hint = hintText
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val oldPassword = passwordField("كلمة المرور الحالية")
+        val newPassword = passwordField("كلمة المرور الجديدة")
+        val confirmPassword = passwordField("تأكيد كلمة المرور الجديدة")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(oldPassword); addView(newPassword); addView(confirmPassword)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("تغيير كلمة مرور الفواتير")
+            .setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create()
+        dialog.setOnShowListener {
+            applyDarkDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val oldValue = oldPassword.text.toString()
+                val newValue = newPassword.text.toString()
+                val confirmValue = confirmPassword.text.toString()
+                when {
+                    passwordHash(oldValue) != storedInvoicePasswordHash() -> oldPassword.error = "كلمة المرور القديمة غير صحيحة"
+                    newValue.length < 4 -> newPassword.error = "اجعل كلمة المرور 4 أحرف أو أكثر"
+                    newValue != confirmValue -> confirmPassword.error = "تأكيد كلمة المرور غير مطابق"
+                    else -> {
+                        securityPrefs.edit().putString("invoice_delete_password_hash", passwordHash(newValue)).apply()
+                        dialog.dismiss()
+                        toast("تم تغيير كلمة المرور وحفظها على هذا الهاتف.")
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun metricCard(title:String,value:String,icon:String) {
