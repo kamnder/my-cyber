@@ -307,6 +307,52 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, durationOptions.map { it.first })
             setSelection(3.coerceAtMost(durationOptions.lastIndex))
         }
+        val presetMinutes = listOf(15, 30, 60, 120)
+        val presetLabels = listOf("ربع ساعة", "نصف ساعة", "ساعة", "ساعتان")
+        val presetTints = listOf(accent, blue, violet, orange)
+        val presetTiles = mutableListOf<LinearLayout>()
+        val presetGrid = GridLayout(this).apply {
+            columnCount = 4
+            useDefaultMargins = false
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        fun updatePresetSelection(minutes: Int) {
+            presetTiles.forEachIndexed { index, tile ->
+                val selected = presetMinutes[index] == minutes
+                val tint = presetTints[index]
+                tile.background = shape(if (selected) Color.rgb(38, 55, 78) else Color.rgb(20, 27, 45), 14).apply {
+                    setStroke(dp(if (selected) 2 else 1), if (selected) tint else Color.rgb(55, 68, 95))
+                }
+                tile.elevation = dp(if (selected) 5 else 1).toFloat()
+                if (tile.childCount > 1) (tile.getChildAt(1) as? TextView)?.setTextColor(if (selected) tint else muted)
+            }
+        }
+        presetMinutes.forEachIndexed { index, minutes ->
+            val tint = presetTints[index]
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(7), dp(2), dp(7))
+                background = shape(Color.rgb(20, 27, 45), 14)
+                addView(GlowIconView(this@MainActivity, "timer_$minutes"), LinearLayout.LayoutParams(dp(34), dp(34)))
+                addView(label(presetLabels[index], 10, muted, true).apply { gravity = Gravity.CENTER })
+                setOnClickListener {
+                    durationPicker.setSelection(durationOptions.indexOfFirst { it.second == minutes }.coerceAtLeast(0))
+                    updatePresetSelection(minutes)
+                }
+            }
+            presetTiles.add(tile)
+            presetGrid.addView(tile, GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            ).apply { width = 0; height = dp(82); setMargins(dp(2), dp(3), dp(2), dp(3)) })
+        }
+        durationPicker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                updatePresetSelection(durationOptions.getOrNull(position)?.second ?: -1)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        updatePresetSelection(60)
         val durationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         lateinit var fixed: Button
         lateinit var open: Button
@@ -314,7 +360,12 @@ class MainActivity : Activity() {
         open = button("OPEN", panel) { durationMode = "open"; chooseDurationButtons(fixed, open, durationPicker, true) }
         durationRow.addView(fixed, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
         durationRow.addView(open, LinearLayout.LayoutParams(0, dp(42), 1f))
-        box.addView(label("مدة الجلسة", 12, muted)); box.addView(durationRow); box.addView(durationPicker)
+        box.addView(label("مدة الجلسة", 12, muted))
+        box.addView(label("اختيار سريع", 11, muted, true))
+        box.addView(presetGrid)
+        box.addView(durationRow)
+        box.addView(label("مدة أخرى", 11, muted))
+        box.addView(durationPicker)
         chooseDurationButtons(fixed, open, durationPicker, false)
         val rate = field("سعر الساعة بالجنيه").apply {
             val saved = device.optLong("hourlyRatePiasters")
@@ -669,7 +720,7 @@ class MainActivity : Activity() {
             val d = drinks.getJSONObject(i)
             card {
                 val drinkHeader = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                addView(GlowIconView(this@MainActivity, "drink"), LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) })
+                addView(GlowIconView(this@MainActivity, "drink_$i"), LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) })
                 drinkHeader.addView(label(d.optString("name"), 17, white, true), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(drinkHeader)
                 addView(label("السعر  •  ${money(d.optLong("pricePiasters"))}", 13, muted))
@@ -764,21 +815,57 @@ class MainActivity : Activity() {
             box.addView(label("أضف المشروبات من قسم المشروبات أولاً.", 11, muted))
             return box
         }
-        val choices = (0 until drinks.length()).map { i ->
-            val d = drinks.getJSONObject(i)
-            d.optString("name") + " • " + money(d.optLong("pricePiasters"))
+        var selectedDrinkIndex = 0
+        val drinkTiles = mutableListOf<LinearLayout>()
+        val drinkGrid = GridLayout(this).apply {
+            columnCount = 2
+            useDefaultMargins = false
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val picker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices) }
+        fun updateDrinkSelection() {
+            drinkTiles.forEachIndexed { index, tile ->
+                val selected = index == selectedDrinkIndex
+                val tint = drinkTint(index)
+                tile.background = shape(if (selected) Color.rgb(38, 55, 78) else Color.rgb(20, 27, 45), 16).apply {
+                    setStroke(dp(if (selected) 2 else 1), if (selected) tint else Color.rgb(55, 68, 95))
+                }
+                tile.elevation = dp(if (selected) 5 else 1).toFloat()
+                if (tile.childCount > 2) {
+                    (tile.getChildAt(1) as? TextView)?.setTextColor(if (selected) white else muted)
+                    (tile.getChildAt(2) as? TextView)?.setTextColor(tint)
+                }
+            }
+        }
+        for (i in 0 until drinks.length()) {
+            val drink = drinks.getJSONObject(i)
+            val tint = drinkTint(i)
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(7), dp(9), dp(7), dp(9))
+                background = shape(Color.rgb(20, 27, 45), 16)
+                addView(GlowIconView(this@MainActivity, "drink_$i"), LinearLayout.LayoutParams(dp(48), dp(48)))
+                addView(label(drink.optString("name"), 12, muted, true).apply { gravity = Gravity.CENTER; maxLines = 1 })
+                addView(label(money(drink.optLong("pricePiasters")), 11, tint, true).apply { gravity = Gravity.CENTER })
+                setOnClickListener { selectedDrinkIndex = i; updateDrinkSelection() }
+            }
+            drinkTiles.add(tile)
+            drinkGrid.addView(tile, GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            ).apply { width = 0; height = dp(112); setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+        updateDrinkSelection()
         var quantity = 1
         val quantityLabel = label("1", 22, white, true).apply { gravity = Gravity.CENTER }
         val quantityRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         quantityRow.addView(button("−", danger) { quantity = (quantity - 1).coerceAtLeast(1); quantityLabel.text = quantity.toString() }, LinearLayout.LayoutParams(dp(58), dp(44)))
         quantityRow.addView(quantityLabel, LinearLayout.LayoutParams(dp(76), dp(44)))
         quantityRow.addView(button("+", accent) { quantity = (quantity + 1).coerceAtMost(99); quantityLabel.text = quantity.toString() }, LinearLayout.LayoutParams(dp(58), dp(44)))
-        box.addView(label("اختر المشروب", 11, muted)); box.addView(picker)
+        box.addView(label("اختر المشروب", 11, muted, true))
+        box.addView(drinkGrid)
         box.addView(label("الكمية", 11, muted)); box.addView(quantityRow)
         box.addView(button("＋ إضافة للفاتورة", blue) {
-            val drinkId = drinks.optJSONObject(picker.selectedItemPosition)?.optString("id").orEmpty()
+            val drinkId = drinks.optJSONObject(selectedDrinkIndex)?.optString("id").orEmpty()
             runCatching {
                 val total = store.orderDrink(drinkId, quantity, sessionId)
                 toast("أُضيف المشروب للفاتورة: " + money(total))
@@ -988,6 +1075,11 @@ class MainActivity : Activity() {
         background=shape(panel,18).apply { setStroke(dp(1),Color.argb(145,Color.red(tint),Color.green(tint),Color.blue(tint))) }
         addView(label(title,11,muted)); addView(label(value,16,tint,true))
     }
+
+    private fun drinkTint(index: Int): Int = listOf(
+        Color.rgb(45, 190, 255), Color.rgb(255, 104, 130), Color.rgb(255, 177, 74),
+        Color.rgb(82, 220, 160), Color.rgb(174, 125, 255), Color.rgb(255, 128, 205)
+    )[index.mod(6)]
 
     private fun applyDarkDialog(dialog: AlertDialog) {
         dialog.window?.setBackgroundDrawable(shape(Color.rgb(24, 31, 53), 20))
