@@ -1,5 +1,6 @@
 name: Build MY CYBER TV APK
 
+# Rebuild after repairing the lock-screen image asset.
 on:
   push:
     branches: [feature/local-tv-control, feature/local-first-phone]
