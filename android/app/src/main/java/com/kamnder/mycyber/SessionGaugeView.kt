@@ -47,7 +47,7 @@ class SessionGaugeView @JvmOverloads constructor(
     private var active = false
     private val bounds = RectF()
     private val ticker = object : Runnable {
-        override fun run() { invalidate(); if (active && endsAt != null) handler.postDelayed(this, 1000L) }
+        override fun run() { invalidate(); if (active) handler.postDelayed(this, 1000L) }
     }
 
     fun showSession(name: String?, start: Long?, end: Long?) {
@@ -57,7 +57,7 @@ class SessionGaugeView @JvmOverloads constructor(
         endsAt = end
         active = name != null
         totalDuration = if (start != null && end != null) (end - start).coerceAtLeast(1L) else 1L
-        if (active && end != null) handler.post(ticker)
+        if (active) handler.post(ticker)
         invalidate()
     }
 
@@ -100,15 +100,17 @@ class SessionGaugeView @JvmOverloads constructor(
         canvas.drawPath(path, needlePaint)
         canvas.drawCircle(cx, cy, dp(6f), hub)
 
+        val elapsed = (now - startedAt).coerceAtLeast(0L)
         val timeText = when {
             !active -> "00:00"
-            remaining == null -> "∞"
+            remaining == null -> String.format(Locale.US, "%02d:%02d:%02d",
+                elapsed / 3_600_000L, (elapsed / 60_000L) % 60L, (elapsed / 1000L) % 60L)
             else -> String.format(Locale.US, "%02d:%02d", remaining / 60000L, (remaining / 1000L) % 60L)
         }
-        mainText.textSize = dp(31f)
+        mainText.textSize = dp(if (remaining == null && active) 22f else 31f)
         canvas.drawText(timeText, cx, cy + dp(48f), mainText)
         subText.textSize = dp(11f)
-        canvas.drawText(if (!active) "مؤقّت الجلسة" else if (remaining == null) "جلسة مفتوحة" else "الوقت المتبقي",
+        canvas.drawText(if (!active) "مؤقّت الجلسة" else if (remaining == null) "الزمن المنقضي • OPEN" else "الوقت المتبقي",
             cx, cy + dp(69f), subText)
         mainText.textSize = dp(14f)
         canvas.drawText(deviceName.take(28), cx, height - dp(9f), mainText)
