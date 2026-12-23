@@ -147,7 +147,25 @@ class MainActivity : Activity() {
         updateModeButtons(singleMode, multiMode)
         val minutes = field("مدة الجلسة بالدقائق (60 دقيقة افتراضياً)")
         minutes.setText("60")
-        val rate = field("حدد سعر الساعة بنفسك بالجنيه")
+        val rate = field("سعر الساعة بالجنيه (محفوظ لهذا الجهاز)")
+        fun storedRate(name: String): Long {
+            for (i in 0 until devices.length()) {
+                val item = devices.getJSONObject(i)
+                if (item.optString("name") == name) return item.optLong("hourlyRatePiasters")
+            }
+            return 0L
+        }
+        fun showStoredRate(position: Int) {
+            val cents = storedRate(names.getOrNull(position).orEmpty())
+            rate.setText(if (cents == 0L) "" else String.format(java.util.Locale.US, "%.2f", cents / 100.0))
+        }
+        showStoredRate(device.selectedItemPosition)
+        device.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                showStoredRate(position)
+            }
+        }
         card {
             addView(label("نوع اللعب", 13, muted)); addView(modeRow)
             addView(label("الشاشة", 13, muted)); addView(device)
@@ -161,6 +179,7 @@ class MainActivity : Activity() {
                     toast("اختر الشاشة واكتب السعر وتأكد من مدة الجلسة."); return@button
                 }
                 runCatching {
+                    store.setDeviceRate(selected, price)
                     val session = store.startSession(selected, duration, price, selectedPlayMode)
                     SessionTimerService.start(this@MainActivity)
                     status.text = "تم حفظ الجلسة على الهاتف"
@@ -339,11 +358,13 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(4))
         }
         val name = field("اسم الجهاز (مثلاً PS4 1)")
+        val hourlyRate = field("سعر الساعة بالجنيه")
         val types = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf("PlayStation 4", "PlayStation 5", "جهاز آخر"))
         }
         box.addView(label("اسم الجهاز", 13, muted)); box.addView(name)
+        box.addView(label("سعر الساعة بالجنيه", 13, muted)); box.addView(hourlyRate)
         box.addView(label("نوع الجهاز", 13, muted)); box.addView(types)
         val dialog = AlertDialog.Builder(this).setTitle("إضافة جهاز للمحل").setView(box)
             .setNegativeButton("إلغاء", null).setPositiveButton("إضافة الجهاز", null).create()
@@ -352,8 +373,10 @@ class MainActivity : Activity() {
                 val n = name.text.toString().trim()
                 if (n.isBlank()) { toast("اكتب اسم الجهاز أولاً."); return@setOnClickListener }
                 val kind = types.selectedItem?.toString() ?: "جهاز"
+                val rate = hourlyRate.text.toString().trim().toDoubleOrNull()
+                if (rate == null || rate < 0) { toast("أدخل سعر الساعة بشكل صحيح."); return@setOnClickListener }
                 runCatching {
-                    store.upsertDevice(n, kind)
+                    store.upsertDevice(n, kind, (rate * 100).toLong())
                     dialog.dismiss()
                     toast("تمت إضافة الجهاز محلياً دون الحاجة لربط شاشة.")
                     render()
@@ -369,12 +392,19 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(4))
         }
         val name = field("اسم الجهاز").apply { setText(oldName) }
+        val currentDevices = parse(store.devicesJson())
+        val currentRate = (0 until currentDevices.length()).map { currentDevices.getJSONObject(it) }
+            .firstOrNull { it.optString("name") == oldName }?.optLong("hourlyRatePiasters") ?: 0L
+        val hourlyRate = field("سعر الساعة بالجنيه").apply {
+            setText(String.format(java.util.Locale.US, "%.2f", currentRate / 100.0))
+        }
         val options = listOf("PlayStation 4", "PlayStation 5", "جهاز آخر")
         val types = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(options.indexOf(oldType).coerceAtLeast(0))
         }
         box.addView(label("اسم الجهاز", 13, muted)); box.addView(name)
+        box.addView(label("سعر الساعة بالجنيه", 13, muted)); box.addView(hourlyRate)
         box.addView(label("نوع الجهاز", 13, muted)); box.addView(types)
         val dialog = AlertDialog.Builder(this).setTitle("تعديل بيانات الجهاز").setView(box)
             .setNegativeButton("إلغاء", null).setPositiveButton("حفظ التعديلات", null).create()
@@ -382,10 +412,11 @@ class MainActivity : Activity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val newName = name.text.toString().trim()
                 if (newName.isBlank()) { toast("اسم الجهاز مطلوب."); return@setOnClickListener }
+                val rate = hourlyRate.text.toString().trim().toDoubleOrNull()
+                if (rate == null || rate < 0) { toast("أدخل سعر الساعة بشكل صحيح."); return@setOnClickListener }
                 runCatching {
-                    store.upsertDevice(newName, types.selectedItem?.toString() ?: oldType)
-                    if (newName != oldName) store.deleteDevice(oldName)
-                    dialog.dismiss(); toast("تم تحديث بيانات الجهاز."); render()
+                    store.updateDevice(oldName, newName, types.selectedItem?.toString() ?: oldType, (rate * 100).toLong())
+                    dialog.dismiss(); toast("تم تحديث الجهاز وسعر الساعة المحفوظ."); render()
                 }.onFailure { toast(it.message ?: "تعذر تحديث الجهاز.") }
             }
         }
