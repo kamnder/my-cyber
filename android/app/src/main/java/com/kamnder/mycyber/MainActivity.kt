@@ -253,7 +253,7 @@ class MainActivity : Activity() {
                 10, if (session == null) accent else orange, true).apply { gravity = Gravity.CENTER })
             tile.setOnClickListener { showCounterDialog(name, type) }
             val params = GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED)
+                GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)
             ).apply { width = 0; height = dp(116); setMargins(dp(2), dp(2), dp(2), dp(2)) }
             grid.addView(tile, params)
         }
