@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.provider.Settings
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +39,11 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshOverlayStatus()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -121,12 +128,46 @@ class MainActivity : Activity() {
         root.addView(line("عنوان الشاشة: $ip", 20f))
         root.addView(line("المنفذ المحلي: ${LocalTvCommandService.PORT}", 16f))
         if (!paired) root.addView(line("رمز الاقتران: $pin", 28f))
+        val overlayStatus = line("", 16f)
+        overlayStatus.tag = "overlay_status"
+        root.addView(overlayStatus)
+        root.addView(Button(this).apply {
+            text = "تفعيل الظهور فوق التطبيقات الأخرى"
+            setOnClickListener { openOverlaySettings() }
+        })
         root.addView(line("اترك هذا التطبيق مفتوحاً أثناء تشغيل المحل.", 15f))
         root.addView(Button(this).apply {
             text = "إخفاء لوحة الشاشة"
             setOnClickListener { finish() }
         })
         setContentView(root)
+    }
+
+    private fun refreshOverlayStatus() {
+        val status = findViewById<View>(android.R.id.content)?.let { root ->
+            fun search(view: View): TextView? {
+                if (view is TextView && view.tag == "overlay_status") return view
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
+                return null
+            }
+            search(root)
+        }
+        status?.text = if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
+            "صلاحية الظهور فوق التطبيقات: مفعّلة"
+        else "صلاحية الظهور فوق التطبيقات: غير مفعّلة"
+    }
+
+    private fun openOverlaySettings() {
+        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+            refreshOverlayStatus()
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { refreshOverlayStatus() }
+        }
     }
 
     private fun localWifiIp(): String = try {
