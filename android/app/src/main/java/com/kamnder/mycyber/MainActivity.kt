@@ -234,6 +234,7 @@ class MainActivity : Activity() {
                     showSession(session.deviceName, session.startedAt, session.endsAt)
                 }
                 addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
+                addView(sessionDrinkControls(session.id))
                 addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
                 addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
                     finishSessionAndBlackout(session.id, session.deviceName)
@@ -374,6 +375,7 @@ class MainActivity : Activity() {
                     showSession(session.deviceName, session.startedAt, session.endsAt)
                 }
                 addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
+                addView(sessionDrinkControls(session.id))
                 addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
                 addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
                     finishSessionAndBlackout(session.id, session.deviceName)
@@ -390,6 +392,7 @@ class MainActivity : Activity() {
                     if (row.optString("status") == "active") accent else muted))
                 if (row.has("endsAt")) addView(label("النهاية: ${clock(row.optLong("endsAt"))}", 12, muted))
                 if (row.has("amountPiasters")) addView(label("الفاتورة: ${money(row.optLong("amountPiasters"))}", 13, white))
+                if (row.optString("status") == "finished") addView(sessionInvoiceLines(row.optString("id")))
             }
         }
     }
@@ -694,6 +697,57 @@ class MainActivity : Activity() {
                 }
                 dialog.show()
             }
+    }
+
+    private fun sessionDrinkControls(sessionId: String): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label("طلبات المشروبات لهذه الجلسة", 13, blue, true))
+        val orders = parse(store.sessionDrinkOrdersJson(sessionId))
+        if (orders.length() == 0) box.addView(label("لم تُطلب مشروبات بعد.", 11, muted))
+        else for (i in 0 until orders.length()) {
+            val item = orders.getJSONObject(i)
+            box.addView(label("${item.optString("drinkName")} × ${item.optInt("quantity")}  •  ${money(item.optLong("totalPiasters"))}", 12, white))
+        }
+        val drinks = parse(store.drinksJson())
+        if (drinks.length() == 0) {
+            box.addView(label("أضف المشروبات من قسم المشروبات أولاً.", 11, muted))
+            return box
+        }
+        val choices = (0 until drinks.length()).map { i ->
+            val d = drinks.getJSONObject(i)
+            "${d.optString("name")}  •  ${money(d.optLong("pricePiasters"))}"
+        }
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
+        }
+        val quantity = field("الكمية")
+        box.addView(picker)
+        box.addView(quantity)
+        box.addView(button("＋ إضافة للفاتورة", blue) {
+            val index = picker.selectedItemPosition
+            val qty = quantity.text.toString().trim().toIntOrNull() ?: 1
+            if (qty !in 1..99) { toast("الكمية من 1 إلى 99."); return@button }
+            val drinkId = drinks.optJSONObject(index)?.optString("id").orEmpty()
+            runCatching {
+                val total = store.orderDrink(drinkId, qty, sessionId)
+                toast("أُضيف المشروب للفاتورة: ${money(total)}")
+                render()
+            }.onFailure { toast(it.message ?: "تعذر إضافة المشروب للجلسة.") }
+        })
+        return box
+    }
+
+    private fun sessionInvoiceLines(sessionId: String): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val orders = parse(store.sessionDrinkOrdersJson(sessionId))
+        if (orders.length() > 0) {
+            box.addView(label("تفاصيل المشروبات في الفاتورة", 12, blue, true))
+            for (i in 0 until orders.length()) {
+                val item = orders.getJSONObject(i)
+                box.addView(label("${item.optString("drinkName")} × ${item.optInt("quantity")} = ${money(item.optLong("totalPiasters"))}", 12, muted))
+            }
+        }
+        return box
     }
 
     private fun renderExpenses() {
