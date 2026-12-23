@@ -156,7 +156,7 @@ export default function Home() {
   if (authLoading) return <main className="gate-screen"><div className="gate-card">جارٍ الاتصال الآمن...</div></main>;
   if (!supabase) return <main className="gate-screen"><div className="gate-card"><h1>MY CYBER</h1><p>أضف إعدادات Supabase في متغيرات البيئة لتشغيل تسجيل الدخول.</p><code>NEXT_PUBLIC_SUPABASE_URL</code><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code></div></main>;
   if (!user) return <main className="gate-screen"><form className="gate-card" onSubmit={handleAuth}>
-    <div className="brand-mark gate-mark"><Gamepad2 size={25}/></div><h1>MY CYBER</h1><p>{authMode === "login" ? "سجّل الدخول لإدارة مركز الألعاب." : "أنشئ حساباً جديداً لبدء إدارة محلك."}</p>
+    <div className="brand-mark gate-mark"><img src="/my-cyber-logo.svg" alt="شعار MY CYBER" /></div><h1>MY CYBER</h1><p>{authMode === "login" ? "سجّل الدخول لإدارة مركز الألعاب." : "أنشئ حساباً جديداً لبدء إدارة محلك."}</p>
     {notice && <div className="notice"><AlertCircle size={16}/>{notice}</div>}
     <label>البريد الإلكتروني<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
     <label>كلمة المرور<input required type="password" minLength={6} autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="6 أحرف على الأقل"/></label>
@@ -164,7 +164,7 @@ export default function Home() {
     <button type="button" className="gate-switch" onClick={()=>{setAuthMode(authMode === "login" ? "signup" : "login");setNotice("");}}>{authMode === "login" ? "ليس لديك حساب؟ أنشئ حساباً" : "لديك حساب؟ سجّل الدخول"}</button>
   </form></main>;
   if (!shop) return <main className="gate-screen"><form className="gate-card" onSubmit={createShop}>
-    <div className="brand-mark gate-mark"><Gamepad2 size={25}/></div><h1>بيانات محلك</h1><p>أدخل اسم المحل لإنشاء مساحة مستقلة وآمنة له.</p>
+    <div className="brand-mark gate-mark"><img src="/my-cyber-logo.svg" alt="شعار MY CYBER" /></div><h1>بيانات محلك</h1><p>أدخل اسم المحل لإنشاء مساحة مستقلة وآمنة له.</p>
     {notice && <div className="notice"><AlertCircle size={16}/>{notice}</div>}
     <label>اسم المحل<input required minLength={2} maxLength={120} value={shopName} onChange={e=>setShopName(e.target.value)} placeholder="مثال: MY CYBER الرئيسي"/></label>
     <button className="primary-btn gate-submit" disabled={busy}>{busy ? "جارٍ إنشاء المحل..." : "إنشاء المحل والمتابعة"}</button>
@@ -174,7 +174,7 @@ export default function Home() {
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-        <div className="brand"><div className="brand-mark"><Gamepad2 size={24}/></div><div><b>MY CYBER</b><small>إدارة مركز الألعاب</small></div></div>
+        <div className="brand"><div className="brand-mark"><img src="/my-cyber-logo.svg" alt="شعار MY CYBER" /></div><div><b>MY CYBER</b><small>إدارة مركز الألعاب</small></div></div>
         <div className="branch-card"><span className="branch-dot"/><div><b>{shop.name}</b><small>مساحة المحل</small></div><ChevronDown size={16}/></div>
         <div className="nav-caption">القائمة الرئيسية</div>
         <nav>{navItems.map(({label, icon: Icon, active}) => <button key={label} className={`nav-link ${active ? "active" : ""}`} onClick={() => { setNotice(label === "لوحة التحكم" ? "" : "هذه الشاشة ستُفعّل ضمن دفعات التطوير التالية."); setMobileNav(false); }}><Icon size={18}/><span>{label}</span>{active && <i/>}</button>)}</nav>
