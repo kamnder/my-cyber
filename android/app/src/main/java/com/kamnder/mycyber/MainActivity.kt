@@ -660,7 +660,7 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categories)
-            val index = categories.indexOf(existing?.optString("category")).takeIf { it >= 0 } ?: 0
+            val index = categories.indexOf(existing?.optString("category") ?: "").takeIf { it >= 0 } ?: 0
             setSelection(index)
         }
         val description = field("وصف المصروف / الجهة").apply { setText(existing?.optString("description") ?: "") }
