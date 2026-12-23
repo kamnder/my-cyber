@@ -19,7 +19,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private var currentTab = "home"
-    private val navButtons = linkedMapOf<String, Button>()
+    private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
 
     private val bg = Color.rgb(10, 13, 28)
@@ -60,15 +60,24 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, dp(12))
         }
         navButtons.clear()
-        listOf("الرئيسية" to "home", "الجلسات" to "sessions", "الأجهزة" to "devices", "المشروبات" to "drinks", "الفواتير" to "history")
-            .forEach { (title, key) ->
-                val b = button(title, if (currentTab == key) accent else panel) {
-                    currentTab = key
-                    updateNavSelection()
-                    render()
+        listOf(Triple("الرئيسية", "home", "home"), Triple("الجلسات", "sessions", "timer"),
+            Triple("الأجهزة", "devices", "device"), Triple("المشروبات", "drinks", "drink"),
+            Triple("الفواتير", "history", "invoice"))
+            .forEach { (title, key, iconKind) ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(3), dp(7), dp(3), dp(6))
+                    background = shape(if (currentTab == key) Color.rgb(22, 67, 78) else panel, 15)
+                    elevation = dp(if (currentTab == key) 5 else 1).toFloat()
+                    addView(GlowIconView(this@MainActivity, iconKind), LinearLayout.LayoutParams(dp(25), dp(25)))
+                    addView(label(title, 10, if (currentTab == key) white else muted, currentTab == key).apply {
+                        gravity = Gravity.CENTER
+                    })
+                    setOnClickListener { currentTab = key; updateNavSelection(); render() }
                 }
-                navButtons[key] = b
-                nav.addView(b, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+                navButtons[key] = tile
+                nav.addView(tile, LinearLayout.LayoutParams(0, dp(66), 1f).apply { marginEnd = dp(5) })
             }
         root.addView(nav)
         val scroll = ScrollView(this).apply { setFillViewport(true) }
@@ -288,13 +297,34 @@ class MainActivity : Activity() {
         val devices = parse(store.devicesJson())
         for (i in 0 until devices.length()) {
             val d = devices.getJSONObject(i)
+            val deviceName = d.optString("name")
+            val deviceType = d.optString("type")
             card {
-                addView(label(d.optString("name"), 16, white))
-                addView(label(d.optString("type"), 12, muted))
-                addView(button("حذف الجهاز", panel) {
-                    runCatching { store.deleteDevice(d.optString("name")); render() }
+                val head = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                head.addView(GlowIconView(this@MainActivity, "device"),
+                    LinearLayout.LayoutParams(dp(58), dp(58)).apply { marginEnd = dp(12) })
+                val info = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                info.addView(label(deviceName, 18, white, true))
+                info.addView(label(deviceType, 12, violet))
+                info.addView(label("جهاز محلي • لا يحتاج شاشة مقترنة", 11, muted))
+                head.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(head)
+                val actions = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                actions.addView(button("تعديل البيانات", blue) {
+                    editLocalDeviceDialog(deviceName, deviceType)
+                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+                actions.addView(button("حذف الجهاز", danger) {
+                    runCatching { store.deleteDevice(deviceName); toast("تم حذف الجهاز."); render() }
                         .onFailure { toast(it.message ?: "تعذر الحذف.") }
-                })
+                }, LinearLayout.LayoutParams(0, dp(46), 1f))
+                addView(actions)
             }
         }
     }
@@ -324,6 +354,35 @@ class MainActivity : Activity() {
                     toast("تمت إضافة الجهاز محلياً دون الحاجة لربط شاشة.")
                     render()
                 }.onFailure { toast(it.message ?: "تعذرت إضافة الجهاز.") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editLocalDeviceDialog(oldName: String, oldType: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        val name = field("اسم الجهاز").apply { setText(oldName) }
+        val options = listOf("PlayStation 4", "PlayStation 5", "جهاز آخر")
+        val types = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, options)
+            setSelection(options.indexOf(oldType).coerceAtLeast(0))
+        }
+        box.addView(label("اسم الجهاز", 13, muted)); box.addView(name)
+        box.addView(label("نوع الجهاز", 13, muted)); box.addView(types)
+        val dialog = AlertDialog.Builder(this).setTitle("تعديل بيانات الجهاز").setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ التعديلات", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val newName = name.text.toString().trim()
+                if (newName.isBlank()) { toast("اسم الجهاز مطلوب."); return@setOnClickListener }
+                runCatching {
+                    store.upsertDevice(newName, types.selectedItem?.toString() ?: oldType)
+                    if (newName != oldName) store.deleteDevice(oldName)
+                    dialog.dismiss(); toast("تم تحديث بيانات الجهاز."); render()
+                }.onFailure { toast(it.message ?: "تعذر تحديث الجهاز.") }
             }
         }
         dialog.show()
@@ -485,9 +544,11 @@ class MainActivity : Activity() {
     private fun updateNavSelection() {
         navButtons.forEach { (key, view) ->
             val selected = key == currentTab
-            view.background = shape(if (selected) accent else panel, 12)
-            view.setTextColor(if (selected) Color.rgb(8, 25, 27) else muted)
+            view.background = shape(if (selected) Color.rgb(22, 67, 78) else panel, 15)
             view.elevation = dp(if (selected) 5 else 1).toFloat()
+            if (view.childCount > 1 && view.getChildAt(1) is TextView) {
+                (view.getChildAt(1) as TextView).setTextColor(if (selected) white else muted)
+            }
         }
     }
 
