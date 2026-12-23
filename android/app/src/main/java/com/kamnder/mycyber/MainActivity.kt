@@ -96,6 +96,7 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         header.addView(label("MY CYBER", 25, white, true))
+        header.addView(label("تعالى العب GAME", 22, accent, true))
         header.addView(label("نظام إدارة المحل • يعمل محلياً على هذا الهاتف", 12, muted))
         status = label("●  النظام جاهز • اتصال محلي", 12, accent)
         header.addView(status)
@@ -126,9 +127,14 @@ class MainActivity : Activity() {
                     setOnClickListener { currentTab = key; updateNavSelection(); render() }
                 }
                 navButtons[key] = tile
-                nav.addView(tile, LinearLayout.LayoutParams(0, dp(66), 1f).apply { marginEnd = dp(5) })
+                nav.addView(tile, LinearLayout.LayoutParams(dp(88), dp(78)).apply { marginEnd = dp(7) })
             }
-        val navScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(nav) }
+        val navScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(nav, HorizontalScrollView.LayoutParams(-2, -2))
+        }
         val scroll = ScrollView(this).apply { setFillViewport(true) }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         scroll.addView(content)
@@ -277,15 +283,16 @@ class MainActivity : Activity() {
         val active = store.activeSessions().firstOrNull { it.deviceName == deviceName }
         if (active != null) { showActiveCounterDialog(deviceName, active); return }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(18), dp(18), dp(14)) }
+        lateinit var dialog: AlertDialog
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("single", accent) { showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", violet) { showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("single", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", violet) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         captions.addView(label("سنجل", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         captions.addView(label("ملتي", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         box.addView(captions)
-        val dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
+        dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
     }
     private fun findDevice(deviceName: String): org.json.JSONObject? {
@@ -308,17 +315,18 @@ class MainActivity : Activity() {
             toast("حدد سعر " + (if (playMode == "multi") "الملتي" else "السنجل") + " من تعديل بيانات العداد أولاً.")
             editLocalDeviceDialog(deviceName, device.optString("type")); return
         }
+        lateinit var dialog: AlertDialog
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(10)) }
         box.addView(label("سعر الساعة: " + money(rate), 14, accent, true))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("timer", accent) { showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("open", orange) { startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("timer", accent) { dialog.dismiss(); showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("open", orange) { dialog.dismiss(); startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         captions.addView(label("وقت محدد", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         captions.addView(label("وقت مفتوح", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         box.addView(captions)
-        val dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("رجوع", null).create()
+        dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("رجوع", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
     }
     private fun showFixedDurationDialog(deviceName: String, playMode: String, rate: Long) {
@@ -507,7 +515,12 @@ class MainActivity : Activity() {
         val invoiceDialog = AlertDialog.Builder(this).setTitle("فاتورة " + row.optString("deviceName"))
             .setView(ScrollView(this).apply { setBackgroundColor(Color.rgb(18,25,45)); addView(box) })
             .setPositiveButton("تم", null).create()
-        invoiceDialog.setOnShowListener { applyDarkDialog(invoiceDialog) }
+        invoiceDialog.setOnShowListener {
+            applyDarkDialog(invoiceDialog)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (!isFinishing && invoiceDialog.isShowing) invoiceDialog.dismiss()
+            }, 12_000L)
+        }
         invoiceDialog.show()
     }
     private fun renderDevices() {
