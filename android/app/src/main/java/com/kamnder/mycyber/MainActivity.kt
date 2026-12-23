@@ -225,7 +225,7 @@ class MainActivity : Activity() {
         val activeCount = activeByDevice.size
         card {
             addView(label("مركز القيادة", 12, muted))
-            addView(label(if (activeCount == 0) "كل العدادات جاهزة" else "\${activeCount} عداد يعمل الآن", 17, white, true))
+            addView(label(if (activeCount == 0) "كل العدادات جاهزة" else "${activeCount} عداد يعمل الآن", 17, white, true))
             addView(label("كل جهاز له عداده وإعداداته وفاتورته المستقلة", 12, muted))
         }
 
@@ -248,13 +248,13 @@ class MainActivity : Activity() {
                 addView(label(name, 19, white, true))
                 addView(label(if (type.equals("screen", true) || type.equals("tv", true)) "شاشة مرتبطة" else "جهاز لعب", 11, muted))
                 if (session != null) {
-                    addView(label(if (session.endsAt == null) "OPEN • جلسة مفتوحة" else "جلسة نشطة • تنتهي \${clock(session.endsAt)}", 13, orange, true))
+                    addView(label(if (session.endsAt == null) "OPEN • جلسة مفتوحة" else "جلسة نشطة • تنتهي ${clock(session.endsAt)}", 13, orange, true))
                     addView(label(if (session.playMode == "multi") "◎ ملتي" else "◉ سنجل", 12, violet))
                     val gauge = SessionGaugeView(this@MainActivity).apply {
                         showSession(session.deviceName, session.startedAt, session.endsAt)
                     }
                     addView(gauge, LinearLayout.LayoutParams(-1, dp(190)))
-                    addView(label("سعر الساعة: \${money(session.hourlyRatePiasters)}", 12, muted))
+                    addView(label("سعر الساعة: ${money(session.hourlyRatePiasters)}", 12, muted))
                     addView(sessionDrinkControls(session.id))
                     addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
                     addView(button("إنهاء الجلسة وإظلام الشاشة", danger) {
@@ -332,7 +332,7 @@ class MainActivity : Activity() {
                         }
                         runCatching {
                             store.setDeviceRate(name, (value * 100).toLong())
-                            toast("تم حفظ سعر \${name}.")
+                            toast("تم حفظ سعر ${name}.")
                             render()
                         }.onFailure { toast(it.message ?: "تعذر حفظ السعر.") }
                     })
