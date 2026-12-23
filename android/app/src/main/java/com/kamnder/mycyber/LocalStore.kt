@@ -17,7 +17,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 9) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 10) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -32,7 +32,7 @@ class LocalStore private constructor(context: Context) :
             play_mode TEXT NOT NULL DEFAULT 'single', shift_id TEXT)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS devices (
             id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL,
-            hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
+            hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, multi_hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS ledger (
             id TEXT PRIMARY KEY NOT NULL, session_id TEXT, kind TEXT NOT NULL,
             amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, description TEXT NOT NULL, shift_id TEXT)""")
@@ -71,6 +71,7 @@ class LocalStore private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migration: preserve all existing sessions, devices and ledger rows.
         createCoreTables(db)
+        if (oldVersion < 10) db.execSQL("ALTER TABLE devices ADD COLUMN multi_hourly_rate_piasters INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 4) db.execSQL("ALTER TABLE sessions ADD COLUMN play_mode TEXT NOT NULL DEFAULT 'single'")
         if (oldVersion < 5) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""")
@@ -173,8 +174,8 @@ class LocalStore private constructor(context: Context) :
         }
         return out.toString()
     }
-    fun upsertDevice(name: String, type: String, rate: Long = 0L) {
-        require(name.isNotBlank() && rate >= 0)
+    fun upsertDevice(name: String, type: String, singleRate: Long = 0L, multiRate: Long = 0L) {
+        require(name.isNotBlank() && singleRate >= 0 && multiRate >= 0)
         val exists = readableDatabase.query("devices", arrayOf("id"), "name=?",
             arrayOf(name.trim()), null, null, null).use { it.moveToFirst() }
         if (exists) {
@@ -183,19 +184,19 @@ class LocalStore private constructor(context: Context) :
         } else {
             writableDatabase.insertOrThrow("devices", null, ContentValues().apply {
                 put("id", UUID.randomUUID().toString()); put("name", name.trim())
-                put("type", type); put("hourly_rate_piasters", rate); put("created_at", System.currentTimeMillis())
+                put("type", type); put("hourly_rate_piasters", singleRate); put("multi_hourly_rate_piasters", multiRate); put("created_at", System.currentTimeMillis())
             })
         }
     }
 
-    fun updateDevice(oldName: String, newName: String, type: String, rate: Long) {
-        require(oldName.isNotBlank() && newName.isNotBlank() && rate >= 0)
+    fun updateDevice(oldName: String, newName: String, type: String, singleRate: Long, multiRate: Long) {
+        require(oldName.isNotBlank() && newName.isNotBlank() && singleRate >= 0 && multiRate >= 0)
         val active = readableDatabase.rawQuery(
             "SELECT COUNT(*) FROM sessions WHERE device_name=? AND status='active'", arrayOf(oldName)
         ).use { it.moveToFirst(); it.getInt(0) }
         require(active == 0) { "أنه الجلسة النشطة قبل تغيير اسم الجهاز." }
         val changed = writableDatabase.update("devices", ContentValues().apply {
-            put("name", newName.trim()); put("type", type); put("hourly_rate_piasters", rate)
+            put("name", newName.trim()); put("type", type); put("hourly_rate_piasters", singleRate); put("multi_hourly_rate_piasters", multiRate)
         }, "name=?", arrayOf(oldName))
         require(changed == 1) { "الجهاز غير موجود." }
     }
@@ -222,7 +223,9 @@ class LocalStore private constructor(context: Context) :
             while (c.moveToNext()) out.put(JSONObject().put("id", c.getString(c.getColumnIndexOrThrow("id")))
                 .put("name", c.getString(c.getColumnIndexOrThrow("name")))
                 .put("type", c.getString(c.getColumnIndexOrThrow("type")))
-                .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters"))))
+                .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")))
+                .put("singleRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")))
+                .put("multiRatePiasters", c.getLong(c.getColumnIndexOrThrow("multi_hourly_rate_piasters"))))
         }
         return out.toString()
     }

@@ -22,6 +22,9 @@ class GlowIconView(context: Context, private val kind: String) : View(context) {
             else -> Color.rgb(255, 177, 74)
         }
         kind == "drink" -> Color.rgb(45, 166, 255)
+        kind == "single" -> Color.rgb(35, 235, 172)
+        kind == "multi" -> Color.rgb(160, 105, 255)
+        kind == "open" -> Color.rgb(255, 177, 74)
         kind == "device" -> Color.rgb(166, 105, 255)
         kind == "timer" || kind == "session" || kind == "home" -> Color.rgb(35, 235, 172)
         kind == "invoice" || kind == "history" -> Color.rgb(255, 190, 72)
@@ -68,6 +71,20 @@ class GlowIconView(context: Context, private val kind: String) : View(context) {
                 c.drawLine(22f, 36f, 42f, 36f, paint)
                 c.drawCircle(28f, 31f, 1.5f, paint); c.drawCircle(34f, 28f, 1.5f, paint)
                 c.drawCircle(38f, 32f, 1.5f, paint)
+            }
+            kind == "single" -> {
+                c.drawCircle(32f, 20f, 9f, paint)
+                rect.set(17f, 34f, 47f, 58f); c.drawRoundRect(rect, 12f, 12f, paint)
+            }
+            kind == "multi" -> {
+                c.drawCircle(22f, 21f, 7f, paint); c.drawCircle(42f, 21f, 7f, paint)
+                rect.set(8f, 35f, 36f, 57f); c.drawRoundRect(rect, 10f, 10f, paint)
+                rect.set(28f, 35f, 56f, 57f); c.drawRoundRect(rect, 10f, 10f, paint)
+            }
+            kind == "open" -> {
+                path.reset(); path.moveTo(8f, 32f); path.cubicTo(18f, 12f, 25f, 12f, 32f, 32f)
+                path.cubicTo(39f, 52f, 46f, 52f, 56f, 32f); path.cubicTo(46f, 12f, 39f, 12f, 32f, 32f)
+                path.cubicTo(25f, 52f, 18f, 52f, 8f, 32f); c.drawPath(path, paint)
             }
             kind == "device" -> {
                 rect.set(9f, 13f, 55f, 48f); c.drawRoundRect(rect, 6f, 6f, paint)
