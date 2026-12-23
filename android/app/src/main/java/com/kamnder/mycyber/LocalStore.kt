@@ -394,6 +394,21 @@ class LocalStore private constructor(context: Context) :
         } finally { db.endTransaction() }
     }
 
+    fun sessionDrinkOrdersJson(sessionId: String): String {
+        val out = JSONArray()
+        readableDatabase.query("drink_orders", null, "session_id=?", arrayOf(sessionId),
+            null, null, "occurred_at ASC").use { c ->
+            while (c.moveToNext()) {
+                out.put(JSONObject()
+                    .put("drinkName", c.getString(c.getColumnIndexOrThrow("drink_name")))
+                    .put("quantity", c.getInt(c.getColumnIndexOrThrow("quantity")))
+                    .put("unitPricePiasters", c.getLong(c.getColumnIndexOrThrow("unit_price_piasters")))
+                    .put("totalPiasters", c.getLong(c.getColumnIndexOrThrow("total_piasters"))))
+            }
+        }
+        return out.toString()
+    }
+
     fun sessionsJson(): String {
         val array = JSONArray()
         readableDatabase.query("sessions", null, null, null, null, null, "started_at DESC", "200").use { c ->
