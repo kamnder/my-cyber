@@ -20,6 +20,7 @@ class SessionTimerService : Service() {
     private val io = Executors.newSingleThreadExecutor()
     private val store by lazy { LocalStore.get(applicationContext) }
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    @Volatile private var pendingTvCommands = 0
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
@@ -28,33 +29,47 @@ class SessionTimerService : Service() {
                 if (deadline != null && now >= deadline) {
                     val finished = store.finishSession(session.id, deadline)
                     if (finished != null) {
+                        pendingTvCommands++
                         io.execute {
-                            val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, session.deviceName)
-                            if (tv != null) {
-                                var delivered = false
-                                repeat(10) { attempt ->
-                                    if (!delivered) {
-                                        delivered = runCatching {
-                                            TvLocalClient.command(tv, "SET_BLACK")
-                                            true
-                                        }.getOrDefault(false)
-                                        if (!delivered && attempt < 9) Thread.sleep(2000L)
+                            try {
+                                val tv = TvLocalClient.findByDeviceName(this@SessionTimerService, session.deviceName)
+                                if (tv != null) {
+                                    var delivered = false
+                                    repeat(10) { attempt ->
+                                        if (!delivered) {
+                                            delivered = runCatching {
+                                                TvLocalClient.command(tv, "SET_BLACK")
+                                                true
+                                            }.getOrDefault(false)
+                                            if (!delivered && attempt < 9) Thread.sleep(2000L)
+                                        }
                                     }
+                                    if (!delivered) android.util.Log.e(TAG, "TV blackout command failed after retries: " + session.deviceName)
+                                } else {
+                                    android.util.Log.w(TAG, "No paired MY CYBER TV matches device: " + session.deviceName)
                                 }
-                                if (!delivered) android.util.Log.e(TAG, "TV blackout command failed after retries: " + session.deviceName)
-                            } else {
-                                android.util.Log.w(TAG, "No paired MY CYBER TV matches device: " + session.deviceName)
+                            } finally {
+                                handler.post {
+                                    pendingTvCommands = (pendingTvCommands - 1).coerceAtLeast(0)
+                                    handler.removeCallbacks(tick)
+                                    handler.post(tick)
+                                }
                             }
                         }
                     }
                 }
             }
             val active = store.activeSessions()
-            if (active.isEmpty()) {
+            if (active.isEmpty() && pendingTvCommands == 0) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             } else {
-                updateNotification(active.size)
+                if (pendingTvCommands > 0) {
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIFICATION_ID, notification("جارٍ إرسال أمر الشاشة السوداء..."))
+                } else {
+                    updateNotification(active.size)
+                }
                 handler.postDelayed(this, 1000L)
             }
         }
