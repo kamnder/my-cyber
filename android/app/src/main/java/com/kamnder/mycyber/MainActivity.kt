@@ -39,7 +39,9 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(12, 17, 26)
         buildShell()
         render()
-        if (store.activeSessions().isNotEmpty()) SessionTimerService.start(this@MainActivity)
+        store.resetFailedTvLockCommands()
+        if (store.activeSessions().isNotEmpty() || store.hasPendingTvLockCommands())
+            SessionTimerService.start(this@MainActivity)
     }
 
     private fun buildShell() {
@@ -273,14 +275,7 @@ class MainActivity : Activity() {
                 addView(label("بدأت: ${clock(session.startedAt)}", 12, muted))
                 addView(button("تمديد المؤقّت", blue) { extendSessionDialog(session.id) })
                 addView(button("إنهاء الجلسة وإظلام الشاشة", panel) {
-                    val result = store.finishSession(session.id)
-                    if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return@button }
-                    io.execute {
-                        val sent = runCatching {
-                            TvLocalClient.findByDeviceName(this@MainActivity, session.deviceName)?.let { TvLocalClient.command(it, "SET_BLACK") }
-                        }.isSuccess
-                        runOnUiThread { toast(if (sent) "أُغلقت الجلسة وأُرسلت الشاشة السوداء." else "حُفظ الإنهاء محلياً؛ تعذّر تأكيد أمر الشاشة."); render() }
-                    }
+                    finishSessionAndBlackout(session.id, session.deviceName)
                 })
             }
         }
@@ -351,17 +346,9 @@ class MainActivity : Activity() {
     private fun finishSessionAndBlackout(sessionId: String, deviceName: String) {
         val result = store.finishSession(sessionId)
         if (result == null) { toast("الجلسة انتهت بالفعل."); render(); return }
-        io.execute {
-            val sent = runCatching {
-                TvLocalClient.findByDeviceName(this@MainActivity, deviceName)?.let {
-                    TvLocalClient.command(it, "SET_BLACK")
-                }
-            }.isSuccess
-            runOnUiThread {
-                toast(if (sent) "انتهت الجلسة وأصبحت الشاشة سوداء." else "حُفظ الإنهاء؛ لكن تعذّر تأكيد أمر الشاشة.")
-                render()
-            }
-        }
+        SessionTimerService.start(this@MainActivity)
+        toast("انتهت الجلسة محلياً؛ جارٍ إرسال أمر إظلام الشاشة.")
+        render()
     }
 
     private fun renderDevices() {
