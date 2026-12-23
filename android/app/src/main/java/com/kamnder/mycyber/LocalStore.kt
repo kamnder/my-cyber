@@ -8,6 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+data class TvLockCommand(val id: String, val deviceName: String)
+
 data class LocalSession(
     val id: String, val deviceName: String, val startedAt: Long,
     val endsAt: Long?, val hourlyRatePiasters: Long, val status: String,
@@ -15,7 +17,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 7) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 8) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -51,6 +53,11 @@ class LocalStore private constructor(context: Context) :
         db.execSQL("""CREATE TABLE IF NOT EXISTS expenses (
             id TEXT PRIMARY KEY NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
             amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, shift_id TEXT)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS tv_lock_queue (
+            id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL UNIQUE, device_name TEXT NOT NULL,
+            created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending', last_error TEXT)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tv_lock_queue_status ON tv_lock_queue(status, created_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS expenses_occurred_at ON expenses(occurred_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS expenses_shift ON expenses(shift_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS shifts_status ON shifts(status)")
@@ -279,6 +286,11 @@ class LocalStore private constructor(context: Context) :
                 put("occurred_at", boundedEnd); put("description", "جلسة ${session.deviceName}")
                 if (session.shiftId == null) putNull("shift_id") else put("shift_id", session.shiftId)
             })
+            db.insertOrThrow("tv_lock_queue", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); put("session_id", session.id)
+                put("device_name", session.deviceName); put("created_at", System.currentTimeMillis())
+                put("attempts", 0); put("status", "pending")
+            })
             db.setTransactionSuccessful()
             return JSONObject().put("id", session.id).put("deviceName", session.deviceName)
                 .put("startedAt", session.startedAt).put("endedAt", boundedEnd)
@@ -286,6 +298,37 @@ class LocalStore private constructor(context: Context) :
                 .put("amountPiasters", total).put("status", "finished")
         } finally { db.endTransaction() }
     }
+
+    fun pendingTvLockCommands(): List<TvLockCommand> {
+        val rows = mutableListOf<TvLockCommand>()
+        readableDatabase.query("tv_lock_queue", arrayOf("id", "device_name"),
+            "status='pending' AND attempts < 10", null, null, null, "created_at ASC").use { c ->
+            while (c.moveToNext()) rows += TvLockCommand(c.getString(0), c.getString(1))
+        }
+        return rows
+    }
+
+    fun recordTvLockAttempt(id: String, delivered: Boolean, error: String = "") {
+        val db = writableDatabase
+        if (delivered) {
+            db.update("tv_lock_queue", ContentValues().apply {
+                put("status", "done"); putNull("last_error")
+            }, "id=? AND status='pending'", arrayOf(id))
+        } else {
+            db.execSQL("""UPDATE tv_lock_queue
+                SET attempts=attempts+1,
+                    status=CASE WHEN attempts+1 >= 10 THEN 'failed' ELSE 'pending' END,
+                    last_error=? WHERE id=? AND status='pending'""", arrayOf(error.take(300), id))
+        }
+    }
+
+    fun resetFailedTvLockCommands() {
+        writableDatabase.execSQL("UPDATE tv_lock_queue SET status='pending', attempts=0 WHERE status='failed'")
+    }
+
+    fun hasPendingTvLockCommands(): Boolean =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM tv_lock_queue WHERE status='pending' AND attempts < 10", null)
+            .use { it.moveToFirst(); it.getInt(0) > 0 }
 
     fun addDrink(name: String, pricePiasters: Long) {
         require(name.isNotBlank() && pricePiasters >= 0)
