@@ -262,6 +262,10 @@ class MainActivity : Activity() {
                     })
                 } else {
                     addView(label("العداد جاهز • لا توجد جلسة", 12, accent, true))
+                    val idleGauge = SessionGaugeView(this@MainActivity).apply {
+                        showSession(name, null, null)
+                    }
+                    addView(idleGauge, LinearLayout.LayoutParams(-1, dp(190)))
                     var playMode = "single"
                     val modeRow = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
