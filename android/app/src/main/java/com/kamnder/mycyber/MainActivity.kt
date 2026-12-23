@@ -946,8 +946,44 @@ class MainActivity : Activity() {
                 addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية • تم تسجيلها", 12, if (s.optString("status") == "active") accent else muted))
                 if (s.has("endedAt")) addView(label("انتهت: " + clock(s.optLong("endedAt")), 11, muted))
                 addView(label("▤  الفاتورة  •  ${money(s.optLong("amountPiasters"))}", 13, muted))
+                if (s.optString("status") == "finished") {
+                    addView(button("حذف الفاتورة 🔒", danger) { confirmInvoiceDelete(s.optString("id")) })
+                }
             }
         }
+    }
+
+    private fun confirmInvoiceDelete(sessionId: String) {
+        val password = EditText(this).apply {
+            hint = "كلمة مرور الحذف"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), 0)
+            addView(label("أدخل كلمة المرور لتأكيد حذف الفاتورة نهائياً.", 13, muted))
+            addView(password)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("تأكيد حذف الفاتورة")
+            .setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حذف", null).create()
+        dialog.setOnShowListener {
+            applyDarkDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(danger)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (password.text.toString() != "omer123") {
+                    password.error = "كلمة المرور غير صحيحة"
+                    return@setOnClickListener
+                }
+                runCatching {
+                    store.deleteInvoice(sessionId)
+                    dialog.dismiss()
+                    toast("تم حذف الفاتورة وسجلاتها من الإيرادات.")
+                    render()
+                }.onFailure { toast(it.message ?: "تعذر حذف الفاتورة.") }
+            }
+        }
+        dialog.show()
     }
 
     private fun renderStats() {
@@ -1006,6 +1042,7 @@ class MainActivity : Activity() {
             addView(label("بدأت: " + fullDate(item.optLong("startedAt")),11,muted))
             if (item.has("endedAt")) addView(label("انتهت: " + fullDate(item.optLong("endedAt")),11,muted))
             addView(button("عرض الفاتورة كاملة", blue) { showInvoiceDialog(item.optString("id")) })
+            addView(button("حذف الفاتورة 🔒", danger) { confirmInvoiceDelete(item.optString("id")) })
         } }
         if (finished.isEmpty()) card { addView(label("لا توجد جلسات منتهية في هذا الشهر حتى الآن.",13,muted)) }
     }

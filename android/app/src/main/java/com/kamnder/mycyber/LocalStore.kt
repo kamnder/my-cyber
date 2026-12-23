@@ -437,6 +437,27 @@ class LocalStore private constructor(context: Context) :
         return out.toString()
     }
 
+    fun deleteInvoice(sessionId: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val status = db.query("sessions", arrayOf("status"), "id=?", arrayOf(sessionId),
+                null, null, null).use { c ->
+                require(c.moveToFirst()) { "الفاتورة غير موجودة." }
+                c.getString(0)
+            }
+            require(status == "finished") { "لا يمكن حذف فاتورة جلسة غير منتهية." }
+            db.delete("ledger", "session_id=?", arrayOf(sessionId))
+            db.delete("drink_orders", "session_id=?", arrayOf(sessionId))
+            db.delete("tv_lock_queue", "session_id=?", arrayOf(sessionId))
+            val deleted = db.delete("sessions", "id=? AND status='finished'", arrayOf(sessionId))
+            require(deleted == 1) { "تعذر حذف الفاتورة." }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun sessionsJson(): String {
         val array = JSONArray()
         readableDatabase.query("sessions", null, null, null, null, null, "started_at DESC", "200").use { c ->
