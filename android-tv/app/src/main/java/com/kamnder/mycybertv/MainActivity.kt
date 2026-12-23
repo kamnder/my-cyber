@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -29,11 +30,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         startService(Intent(this, LocalTvCommandService::class.java))
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) {
-            showBlackScreen()
-        } else {
-            showSetupScreen()
-        }
+        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
         val filter = IntentFilter().apply {
             addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
             addAction(LocalTvCommandService.ACTION_SHOW_BLACK)
@@ -55,15 +52,16 @@ class MainActivity : Activity() {
 
     private fun showBlackScreen() {
         window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
-        window.setBackgroundDrawableResource(android.R.color.black)
-        setContentView(View(this).apply { setBackgroundColor(android.graphics.Color.BLACK) })
+        setContentView(ImageView(this).apply {
+            setImageResource(R.drawable.lock_screen)
+            scaleType = ImageView.ScaleType.FIT_XY
+            contentDescription = "MY CYBER lock screen"
+            setBackgroundColor(android.graphics.Color.BLACK)
+        })
     }
 
     private fun showSetupScreen() {
@@ -90,26 +88,19 @@ class MainActivity : Activity() {
         root.addView(line("المنفذ المحلي: ${LocalTvCommandService.PORT}", 16f))
         if (!paired) root.addView(line("رمز الاقتران: $pin", 28f))
         root.addView(line("اترك هذا التطبيق مفتوحاً أثناء تشغيل المحل.", 15f))
-        val hide = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "إخفاء لوحة الشاشة"
             setOnClickListener { finish() }
-        }
-        root.addView(hide)
+        })
         setContentView(root)
     }
 
-    private fun localWifiIp(): String {
-        return try {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val raw = wifi.connectionInfo.ipAddress
-            if (raw == 0) "غير متصل بشبكة Wi-Fi"
-            else listOf(0, 8, 16, 24).joinToString(".") { ((raw shr it) and 0xff).toString() }
-        } catch (_: Exception) {
-            "غير متاح"
-        }
-    }
+    private fun localWifiIp(): String = try {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val raw = wifi.connectionInfo.ipAddress
+        if (raw == 0) "غير متصل بشبكة Wi-Fi"
+        else listOf(0, 8, 16, 24).joinToString(".") { ((raw shr it) and 0xff).toString() }
+    } catch (_: Exception) { "غير متاح" }
 
-    companion object {
-        const val EXTRA_LOCKED = "mycyber.locked"
-    }
+    companion object { const val EXTRA_LOCKED = "mycyber.locked" }
 }
