@@ -575,7 +575,7 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         section("إعدادات النظام")
         card {
-            addView(GlowIconView(this,"settings"),LinearLayout.LayoutParams(dp(52),dp(52)))
+            addView(GlowIconView(this@MainActivity,"settings"),LinearLayout.LayoutParams(dp(52),dp(52)))
             addView(label("MY CYBER • الوضع المحلي",18,white,true))
             addView(label("تطبيق Android أصلي دون WebView أو حساب سحابي. البيانات محفوظة محلياً على الهاتف.",13,muted))
         }
