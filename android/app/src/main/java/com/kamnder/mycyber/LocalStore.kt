@@ -501,6 +501,38 @@ class LocalStore private constructor(context: Context) :
         return out.toString()
     }
 
+    fun monthlyReportJson(startAt: Long, endAt: Long): String {
+        require(endAt > startAt) { "نطاق الشهر غير صحيح." }
+        val db = readableDatabase
+        fun sumLedger(kind: String): Long = db.rawQuery(
+            "SELECT COALESCE(SUM(amount_piasters),0) FROM ledger WHERE kind=? AND occurred_at>=? AND occurred_at<?",
+            arrayOf(kind, startAt.toString(), endAt.toString())
+        ).use { it.moveToFirst(); it.getLong(0) }
+        val sessionIncome = sumLedger("session_income")
+        val drinkIncome = sumLedger("drink_sale")
+        val expenses = db.rawQuery(
+            "SELECT COALESCE(SUM(amount_piasters),0) FROM expenses WHERE occurred_at>=? AND occurred_at<?",
+            arrayOf(startAt.toString(), endAt.toString())
+        ).use { it.moveToFirst(); it.getLong(0) }
+        val sessionCount = db.rawQuery(
+            "SELECT COUNT(*) FROM sessions WHERE status='finished' AND ended_at>=? AND ended_at<?",
+            arrayOf(startAt.toString(), endAt.toString())
+        ).use { it.moveToFirst(); it.getInt(0) }
+        val drinkOrderCount = db.rawQuery(
+            "SELECT COUNT(*) FROM drink_orders WHERE occurred_at>=? AND occurred_at<?",
+            arrayOf(startAt.toString(), endAt.toString())
+        ).use { it.moveToFirst(); it.getInt(0) }
+        val sessionBillsTotal = db.rawQuery(
+            "SELECT COALESCE(SUM(amount_piasters),0) FROM sessions WHERE status='finished' AND ended_at>=? AND ended_at<?",
+            arrayOf(startAt.toString(), endAt.toString())
+        ).use { it.moveToFirst(); it.getLong(0) }
+        return JSONObject().put("sessionIncome", sessionIncome).put("drinkIncome", drinkIncome)
+            .put("totalIncome", sessionIncome + drinkIncome).put("expenses", expenses)
+            .put("net", sessionIncome + drinkIncome - expenses)
+            .put("sessionCount", sessionCount).put("drinkOrderCount", drinkOrderCount)
+            .put("sessionBillsTotal", sessionBillsTotal).toString()
+    }
+
     fun financeJson(): String {
         val db = readableDatabase
         fun sum(kind: String): Long = db.rawQuery("SELECT COALESCE(SUM(amount_piasters),0) FROM ledger WHERE kind=?",

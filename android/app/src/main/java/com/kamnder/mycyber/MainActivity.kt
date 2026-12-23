@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private var currentTab = "home"
     private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
+    private var statsMonthOffset = 0
     private val durationOptions = listOf(
         "0.25 ساعة • ربع ساعة (15 دقيقة)" to 15,
         "0.50 ساعة • نصف ساعة (30 دقيقة)" to 30,
@@ -284,8 +285,10 @@ class MainActivity : Activity() {
             box.addView(sessionDrinkControls(session.id))
             box.addView(button("＋ تمديد الوقت", blue) { extendSessionDialog(session.id) })
             box.addView(button("إنهاء الجلسة وإظهار الفاتورة", danger) { finishSessionAndBlackout(session.id, deviceName) })
-            AlertDialog.Builder(this).setTitle(deviceName).setView(ScrollView(this).apply { addView(box) })
-                .setPositiveButton("إغلاق", null).show()
+            val activeDialog = AlertDialog.Builder(this).setTitle(deviceName).setView(ScrollView(this).apply { addView(box) })
+                .setPositiveButton("إغلاق", null).create()
+            activeDialog.setOnShowListener { applyDarkDialog(activeDialog) }
+            activeDialog.show()
             return
         }
         box.addView(label(deviceType, 12, muted))
@@ -322,6 +325,7 @@ class MainActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle("عداد " + deviceName).setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("إغلاق", null).setPositiveButton("بدء الجلسة", null).create()
         dialog.setOnShowListener {
+            applyDarkDialog(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = rate.text.toString().trim().toDoubleOrNull()
                 val duration = if (durationMode == "open") null else durationOptions.getOrNull(durationPicker.selectedItemPosition)?.second
@@ -448,23 +452,42 @@ class MainActivity : Activity() {
         val started = row.optLong("startedAt")
         val ended = row.optLong("endedAt", System.currentTimeMillis())
         val minutes = (ended - started).coerceAtLeast(0L) / 60_000L
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = shape(Color.rgb(18, 25, 45), 18)
+        }
+        val dateTime = java.text.SimpleDateFormat("dd/MM/yyyy  hh:mm a", java.util.Locale("ar"))
+        val durationText = (minutes / 60).toString() + " ساعة و " + (minutes % 60) + " دقيقة"
+        box.addView(label("تفاصيل الجلسة", 16, accent, true))
         box.addView(label("الجهاز: " + row.optString("deviceName"), 15, white, true))
-        box.addView(label("نوع اللعب: " + if (row.optString("playMode") == "multi") "ملتي" else "سنجل", 12, muted))
-        box.addView(label("بداية الجلسة: " + clock(started), 12, muted))
-        box.addView(label("نهاية الجلسة: " + clock(ended), 12, muted))
-        box.addView(label("المدة الفعلية: " + (minutes / 60) + " ساعة و" + (minutes % 60) + " دقيقة", 12, muted))
-        box.addView(label("قيمة الجلسة: " + money(sessionTotal), 14, accent, true))
-        box.addView(label("تفاصيل المشروبات والطلبات", 13, blue, true))
-        if (orders.length() == 0) box.addView(label("لا توجد طلبات.", 12, muted))
+        box.addView(label("نوع اللعب: " + if (row.optString("playMode") == "multi") "ملتي" else "سنجل", 13, violet, true))
+        box.addView(label("تاريخ ووقت البداية: " + dateTime.format(java.util.Date(started)), 12, muted))
+        box.addView(label("تاريخ ووقت النهاية: " + dateTime.format(java.util.Date(ended)), 12, muted))
+        box.addView(label("المدة الفعلية: " + durationText, 13, blue, true))
+        box.addView(label("سعر الساعة: " + money(row.optLong("hourlyRatePiasters")), 12, muted))
+        box.addView(label("تكلفة وقت اللعب: " + money(sessionTotal), 15, accent, true))
+        box.addView(label("تفاصيل المشروبات والطلبات", 15, orange, true))
+        if (orders.length() == 0) box.addView(label("لا توجد طلبات مسجلة لهذه الجلسة.", 12, muted))
         for (i in 0 until orders.length()) {
             val item = orders.getJSONObject(i)
-            box.addView(label(item.optString("drinkName") + " × " + item.optInt("quantity") + " × " +
-                money(item.optLong("unitPricePiasters")) + " = " + money(item.optLong("totalPiasters")), 12, white))
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = shape(Color.rgb(34, 43, 67), 12)
+            }
+            line.addView(label(item.optString("drinkName"), 14, white, true))
+            line.addView(label("الكمية: " + item.optInt("quantity") + "  ×  سعر الوحدة: " + money(item.optLong("unitPricePiasters")), 12, muted))
+            line.addView(label("إجمالي الصنف: " + money(item.optLong("totalPiasters")), 13, blue, true))
+            box.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
-        box.addView(label("الإجمالي النهائي: " + money(total), 20, orange, true))
-        AlertDialog.Builder(this).setTitle("فاتورة " + row.optString("deviceName"))
-            .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("تم", null).show()
+        box.addView(label("إجمالي المشروبات: " + money(drinksTotal), 13, blue, true))
+        box.addView(label("الإجمالي النهائي: " + money(total), 21, orange, true))
+        val invoiceDialog = AlertDialog.Builder(this).setTitle("فاتورة " + row.optString("deviceName"))
+            .setView(ScrollView(this).apply { setBackgroundColor(Color.rgb(18,25,45)); addView(box) })
+            .setPositiveButton("تم", null).create()
+        invoiceDialog.setOnShowListener { applyDarkDialog(invoiceDialog) }
+        invoiceDialog.show()
     }
     private fun renderDevices() {
         section("الأجهزة والشاشات")
@@ -865,35 +888,63 @@ class MainActivity : Activity() {
     }
 
     private fun renderStats() {
-        section("الإحصائيات والأداء")
-        val finance = org.json.JSONObject(store.financeJson())
-        val rows = parse(store.sessionsJson())
-        val finished = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("status") == "finished" }
-        val sessionsIncome = finance.optLong("sessionIncome")
-        val drinksIncome = finance.optLong("drinkIncome")
-        val expensesTotal = finance.optLong("expenses")
-        metricCard("إجمالي الإيرادات", money(sessionsIncome + drinksIncome), "stats")
-        metricCard("إجمالي المصروفات", money(expensesTotal), "invoice")
-        metricCard("صافي المحل", money(sessionsIncome + drinksIncome - expensesTotal), "stats")
+        section("إحصائيات الشهر")
+        val month = java.util.Calendar.getInstance()
+        month.add(java.util.Calendar.MONTH, statsMonthOffset)
+        month.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        month.set(java.util.Calendar.HOUR_OF_DAY, 0); month.set(java.util.Calendar.MINUTE, 0)
+        month.set(java.util.Calendar.SECOND, 0); month.set(java.util.Calendar.MILLISECOND, 0)
+        val start = month.timeInMillis
+        val endCalendar = month.clone() as java.util.Calendar
+        endCalendar.add(java.util.Calendar.MONTH, 1)
+        val end = endCalendar.timeInMillis
+        val monthName = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("ar")).format(month.time)
+        val report = org.json.JSONObject(store.monthlyReportJson(start, end))
+        val sessionsIncome = report.optLong("sessionIncome")
+        val drinksIncome = report.optLong("drinkIncome")
+        val expensesTotal = report.optLong("expenses")
+        val totalIncome = sessionsIncome + drinksIncome
+        val net = totalIncome - expensesTotal
+        val monthNav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        monthNav.addView(button("الشهر السابق  ‹", blue) { statsMonthOffset--; render() },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
+        monthNav.addView(label(monthName, 15, white, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        monthNav.addView(button("›  التالي", violet) { if (statsMonthOffset < 0) statsMonthOffset++; render() },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(5) })
+        content.addView(monthNav)
+        metricCard("إجمالي الإيرادات", money(totalIncome), "stats")
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        metrics.addView(metricTile("الجلسات", money(sessionsIncome), accent), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
-        metrics.addView(metricTile("المشروبات", money(drinksIncome), blue), LinearLayout.LayoutParams(0,-2,1f))
+        metrics.addView(metricTile("دخل الجلسات", money(sessionsIncome), accent), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
+        metrics.addView(metricTile("دخل المشروبات", money(drinksIncome), blue), LinearLayout.LayoutParams(0,-2,1f))
         content.addView(metrics)
+        val costs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        costs.addView(metricTile("المصروفات", money(expensesTotal), orange), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
+        costs.addView(metricTile("صافي الشهر", money(net), if (net >= 0) accent else danger), LinearLayout.LayoutParams(0,-2,1f))
+        content.addView(costs)
+        val sessionCount = report.optInt("sessionCount")
+        val average = if (sessionCount == 0) 0L else report.optLong("sessionBillsTotal") / sessionCount
         val count = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        count.addView(metricTile("جلسات منتهية", finished.size.toString(), orange), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
-        count.addView(metricTile("جلسات نشطة", store.activeSessions().size.toString(), violet), LinearLayout.LayoutParams(0,-2,1f))
+        count.addView(metricTile("جلسات منتهية", sessionCount.toString(), violet), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
+        count.addView(metricTile("طلبات مشروبات", report.optInt("drinkOrderCount").toString(), blue), LinearLayout.LayoutParams(0,-2,1f))
         content.addView(count)
-        val average = if (finished.isEmpty()) 0L else finished.sumOf { it.optLong("amountPiasters") } / finished.size
-        card { addView(label("متوسط الفاتورة",13,muted)); addView(label(money(average),22,white,true)); addView(label("من واقع البيانات المحفوظة على الهاتف.",11,muted)) }
-        section("آخر الجلسات المنتهية")
-        finished.take(10).forEach { item -> card {
+        card {
+            addView(label("متوسط الفاتورة", 13, muted))
+            addView(label(money(average), 23, white, true))
+            addView(label("الإحصائيات محسوبة من سجلات الشهر المحدد فقط.", 11, muted))
+        }
+        section("جلسات هذا الشهر")
+        val rows = parse(store.sessionsJson())
+        val finished = (0 until rows.length()).map { rows.getJSONObject(it) }
+            .filter { it.optString("status") == "finished" && it.optLong("endedAt") >= start && it.optLong("endedAt") < end }
+        finished.take(50).forEach { item -> card {
             addView(label(item.optString("deviceName"),15,white,true))
-            addView(label("تم ترحيل الجلسة للإحصائيات والفاتورة",12,accent))
-            addView(label("قيمة الجلسة: " + money(item.optLong("amountPiasters")),14,orange))
-            addView(label("بدأت: " + clock(item.optLong("startedAt")),11,muted))
-            if (item.has("endedAt")) addView(label("انتهت: " + clock(item.optLong("endedAt")),11,muted))
+            addView(label("قيمة الفاتورة: " + money(item.optLong("amountPiasters")),14,orange,true))
+            addView(label("بدأت: " + fullDate(item.optLong("startedAt")),11,muted))
+            if (item.has("endedAt")) addView(label("انتهت: " + fullDate(item.optLong("endedAt")),11,muted))
+            addView(button("عرض الفاتورة كاملة", blue) { showInvoiceDialog(item.optString("id")) })
         } }
-        if (finished.isEmpty()) card { addView(label("ستظهر النتائج بعد إنهاء أول جلسة.",13,muted)) }
+        if (finished.isEmpty()) card { addView(label("لا توجد جلسات منتهية في هذا الشهر حتى الآن.",13,muted)) }
     }
 
     private fun renderSettings() {
@@ -937,6 +988,18 @@ class MainActivity : Activity() {
         background=shape(panel,18).apply { setStroke(dp(1),Color.argb(145,Color.red(tint),Color.green(tint),Color.blue(tint))) }
         addView(label(title,11,muted)); addView(label(value,16,tint,true))
     }
+
+    private fun applyDarkDialog(dialog: AlertDialog) {
+        dialog.window?.setBackgroundDrawable(shape(Color.rgb(24, 31, 53), 20))
+        val titleId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleId != 0) dialog.findViewById<TextView>(titleId)?.setTextColor(white)
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { which ->
+            dialog.getButton(which)?.setTextColor(if (which == AlertDialog.BUTTON_POSITIVE) accent else muted)
+        }
+    }
+
+    private fun fullDate(time: Long) =
+        java.text.SimpleDateFormat("dd/MM/yyyy hh:mm a", java.util.Locale("ar")).format(java.util.Date(time))
 
     private fun updateNavSelection() {
         navButtons.forEach { (key, view) ->
