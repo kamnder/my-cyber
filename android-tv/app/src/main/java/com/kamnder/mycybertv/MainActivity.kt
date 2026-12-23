@@ -34,7 +34,10 @@ class MainActivity : Activity() {
         } else {
             showSetupScreen()
         }
-        val filter = IntentFilter(LocalTvCommandService.ACTION_SHOW_ACTIVE)
+        val filter = IntentFilter().apply {
+            addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
+            addAction(LocalTvCommandService.ACTION_SHOW_BLACK)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
     }
