@@ -158,7 +158,18 @@ class MainActivity : Activity() {
         if (shifts.length() == 0) card { addView(label("لا توجد شيفتات مسجلة بعد.", 13, muted)) }
         for (i in 0 until shifts.length()) {
             val item = shifts.getJSONObject(i)
-            card { addView(label(item.optString("employeeName"), 16, white, true)); addView(label("فتح: " + clock(item.optLong("openedAt")), 12, muted)); addView(label(if (item.optString("status") == "open") "مفتوح حالياً" else "إغلاق: " + clock(item.optLong("closedAt")), 12, accent)) }
+            val report = org.json.JSONObject(store.shiftReportJson(item.optString("id")))
+            card {
+                addView(label(item.optString("employeeName"), 16, white, true))
+                addView(label("فتح: " + clock(item.optLong("openedAt")), 12, muted))
+                addView(label(if (item.optString("status") == "open") "مفتوح حالياً" else "إغلاق: " + clock(item.optLong("closedAt")), 12, accent))
+                addView(label("الجلسات: ${report.optInt("sessionCount")}  •  الطلبات: ${report.optInt("drinkOrderCount")}", 12, muted))
+                addView(label("دخل الجلسات: ${money(report.optLong("sessionIncome"))}", 13, white))
+                addView(label("دخل المشروبات: ${money(report.optLong("drinkIncome"))}", 13, blue))
+                addView(label("إجمالي الإيراد المسجل: ${money(report.optLong("totalIncome"))}", 15, accent, true))
+                addView(label("الجلسات المنتهية: ${report.optInt("closedSessionCount")} من ${report.optInt("sessionCount")}", 11, muted))
+                addView(label("ملاحظة: الإجمالي قبل المصروفات؛ لا توجد سجلات مصروفات ضمن النظام حالياً.", 10, muted))
+            }
         }
     }
     private fun renderHome() {
