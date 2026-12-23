@@ -7,6 +7,10 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
+import android.util.Log
+import java.net.InetSocketAddress
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -15,24 +19,56 @@ import java.net.ServerSocket
 import java.security.SecureRandom
 import android.util.Base64
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class LocalTvCommandService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var server: ServerSocket? = null
+    private val listenerRunning = AtomicBoolean(false)
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, notification())
         ensurePin()
-        worker.execute { listen() }
+        acquireRuntimeLocks()
+        ensureListener()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureListener()
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         try { server?.close() } catch (_: Exception) { }
+        try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) { }
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) { }
         worker.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun acquireRuntimeLocks() {
+        runCatching {
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            cpuWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MY_CYBER_TV:CommandService")
+                .apply { setReferenceCounted(false); acquire() }
+        }.onFailure { Log.w(TAG, "Could not acquire CPU wake lock", it) }
+        runCatching {
+            val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL, "MY_CYBER_TV:WiFi")
+                .apply { setReferenceCounted(false); acquire() }
+        }.onFailure { Log.w(TAG, "Could not acquire Wi-Fi lock", it) }
+    }
+
+    private fun ensureListener() {
+        if (worker.isShutdown || !listenerRunning.compareAndSet(false, true)) return
+        worker.execute {
+            try { listenLoop() }
+            finally { listenerRunning.set(false) }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -45,29 +81,50 @@ class LocalTvCommandService : Service() {
         }
     }
 
-    private fun listen() {
-        try {
-            server = ServerSocket(PORT)
-            while (!Thread.currentThread().isInterrupted) {
-                val socket = server?.accept() ?: break
-                socket.use { client ->
-                    client.soTimeout = 5000
-                    val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.UTF_8))
-                    val writer = PrintWriter(client.getOutputStream(), true)
-                    val line = reader.readLine() ?: return@use
-                    if (line.length > MAX_MESSAGE) {
-                        writer.println(JSONObject().put("ok", false).put("error", "MESSAGE_TOO_LARGE"))
-                        return@use
+    private fun listenLoop() {
+        var retryDelay = 1_000L
+        while (!Thread.currentThread().isInterrupted) {
+            try {
+                ServerSocket().use { listener ->
+                    listener.reuseAddress = true
+                    listener.bind(InetSocketAddress(PORT))
+                    server = listener
+                    retryDelay = 1_000L
+                    Log.i(TAG, "Local command listener active on port $PORT")
+                    while (!Thread.currentThread().isInterrupted) {
+                        val client = listener.accept()
+                        try {
+                            client.use { socket ->
+                                socket.soTimeout = 5000
+                                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                                val writer = PrintWriter(socket.getOutputStream(), true)
+                                val line = reader.readLine() ?: return@use
+                                if (line.length > MAX_MESSAGE) {
+                                    writer.println(JSONObject().put("ok", false).put("error", "MESSAGE_TOO_LARGE"))
+                                    return@use
+                                }
+                                val request = try { JSONObject(line) } catch (_: Exception) {
+                                    writer.println(JSONObject().put("ok", false).put("error", "INVALID_JSON"))
+                                    return@use
+                                }
+                                writer.println(handle(request))
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Client connection failed; listener will continue", e)
+                        }
                     }
-                    val request = try { JSONObject(line) } catch (_: Exception) {
-                        writer.println(JSONObject().put("ok", false).put("error", "INVALID_JSON"))
-                        return@use
-                    }
-                    writer.println(handle(request))
                 }
+            } catch (e: Exception) {
+                if (Thread.currentThread().isInterrupted) break
+                Log.e(TAG, "Local listener stopped; retrying in $retryDelay ms", e)
+                try { Thread.sleep(retryDelay) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+                retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
+            } finally {
+                server = null
             }
-        } catch (_: Exception) {
-            // Service remains alive; a later process restart recreates the listener.
         }
     }
 
@@ -158,6 +215,7 @@ class LocalTvCommandService : Service() {
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
         const val ACTION_SHOW_BLACK = "com.kamnder.mycybertv.SHOW_BLACK"
+        private const val TAG = "MyCyberTvService"
         private const val CHANNEL_ID = "mycyber_tv_local"
         private const val NOTIFICATION_ID = 3888
     }
