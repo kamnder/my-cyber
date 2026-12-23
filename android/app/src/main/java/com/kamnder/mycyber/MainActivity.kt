@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
+    private lateinit var employeeStrip: LinearLayout
     private var currentTab = "home"
     private val navButtons = linkedMapOf<String, LinearLayout>()
     private var selectedPlayMode = "single"
@@ -54,6 +55,8 @@ class MainActivity : Activity() {
         status = label("●  النظام جاهز • اتصال محلي", 12, accent)
         header.addView(status)
         root.addView(header)
+        employeeStrip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(4)) }
+        root.addView(employeeStrip)
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -62,7 +65,7 @@ class MainActivity : Activity() {
         navButtons.clear()
         listOf(Triple("الرئيسية", "home", "home"), Triple("الجلسات", "sessions", "timer"),
             Triple("الأجهزة", "devices", "device"), Triple("المشروبات", "drinks", "drink"),
-            Triple("الفواتير", "history", "invoice"), Triple("الإحصائيات", "stats", "stats"), Triple("الإعدادات", "settings", "settings"))
+            Triple("الفواتير", "history", "invoice"), Triple("الإحصائيات", "stats", "stats"), Triple("الموظفون", "employees", "employees"), Triple("الإعدادات", "settings", "settings"))
             .forEach { (title, key, iconKind) ->
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -93,6 +96,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         updateNavSelection()
+        renderEmployeeStrip()
         content.removeAllViews()
         when (currentTab) {
             "home" -> renderHome()
@@ -102,10 +106,61 @@ class MainActivity : Activity() {
             "history" -> renderHistory()
             "stats" -> renderStats()
             "settings" -> renderSettings()
+            "employees" -> renderEmployees()
             else -> renderHome()
         }
     }
 
+    private fun renderEmployeeStrip() {
+        employeeStrip.removeAllViews()
+        val employees = parse(store.employeesJson())
+        val active = org.json.JSONObject(store.activeShiftJson())
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(label("الموظفون", 12, muted, true))
+        for (i in 0 until employees.length()) {
+            val item = employees.getJSONObject(i)
+            val id = item.optString("id"); val name = item.optString("name")
+            val selected = active.optString("employeeId") == id
+            row.addView(button((if (selected) "● " else "") + name, if (selected) accent else panel) {
+                val current = org.json.JSONObject(store.activeShiftJson())
+                if (current.optString("id").isNotBlank()) toast("يوجد شيفت مفتوح باسم " + current.optString("employeeName"))
+                else runCatching { store.openShift(id); toast("تم فتح شيفت " + name); render() }.onFailure { toast(it.message ?: "تعذر فتح الشيفت.") }
+            }, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(5) })
+        }
+        row.addView(button("＋", violet) { addEmployeeDialog() }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        employeeStrip.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        if (active.optString("id").isNotBlank()) {
+            val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            info.addView(label("الشيفت: " + active.optString("employeeName") + " • فتح " + clock(active.optLong("openedAt")), 12, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
+            info.addView(button("إغلاق الشيفت", danger) { runCatching { val closed = store.closeShift(); toast("تم إغلاق شيفت " + closed.optString("employeeName")); render() }.onFailure { toast(it.message ?: "تعذر الإغلاق.") } })
+            employeeStrip.addView(info)
+        } else employeeStrip.addView(label("لا يوجد شيفت مفتوح حالياً", 11, muted))
+    }
+    private fun addEmployeeDialog() {
+        val name = field("اسم الموظف")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(name) }
+        val dialog = AlertDialog.Builder(this).setTitle("إضافة موظف").setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            runCatching { store.addEmployee(name.text.toString()); dialog.dismiss(); render() }.onFailure { toast(it.message ?: "تعذر إضافة الموظف.") }
+        } }
+        dialog.show()
+    }
+    private fun renderEmployees() {
+        section("إدارة الموظفين والشيفتات")
+        card { addView(label("حسابات الموظفين", 17, white, true)); addView(label("اختر اسم الموظف من الشريط أعلى الشاشة لفتح الشيفت. بدون كلمة مرور أو مواعيد ثابتة.", 13, muted)); addView(button("＋ إضافة موظف", accent) { addEmployeeDialog() }) }
+        val employees = parse(store.employeesJson())
+        for (i in 0 until employees.length()) {
+            val item = employees.getJSONObject(i)
+            card { addView(label(item.optString("name"), 16, white, true)); addView(button("حذف الموظف", panel) { runCatching { store.removeEmployee(item.optString("id")); render() }.onFailure { toast(it.message ?: "تعذر الحذف.") } }) }
+        }
+        section("سجل الشيفتات")
+        val shifts = parse(store.shiftsJson())
+        if (shifts.length() == 0) card { addView(label("لا توجد شيفتات مسجلة بعد.", 13, muted)) }
+        for (i in 0 until shifts.length()) {
+            val item = shifts.getJSONObject(i)
+            card { addView(label(item.optString("employeeName"), 16, white, true)); addView(label("فتح: " + clock(item.optLong("openedAt")), 12, muted)); addView(label(if (item.optString("status") == "open") "مفتوح حالياً" else "إغلاق: " + clock(item.optLong("closedAt")), 12, accent)) }
+        }
+    }
     private fun renderHome() {
         section("لوحة التشغيل")
         val active = store.activeSessions()
