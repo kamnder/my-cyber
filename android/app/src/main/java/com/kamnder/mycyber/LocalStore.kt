@@ -60,10 +60,37 @@ class LocalStore private constructor(context: Context) :
 
     fun upsertDevice(name: String, type: String, rate: Long = 0L) {
         require(name.isNotBlank() && rate >= 0)
-        writableDatabase.insertWithOnConflict("devices", null, ContentValues().apply {
-            put("id", UUID.randomUUID().toString()); put("name", name.trim())
-            put("type", type); put("hourly_rate_piasters", rate); put("created_at", System.currentTimeMillis())
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        val exists = readableDatabase.query("devices", arrayOf("id"), "name=?",
+            arrayOf(name.trim()), null, null, null).use { it.moveToFirst() }
+        if (exists) {
+            writableDatabase.update("devices", ContentValues().apply { put("type", type) },
+                "name=?", arrayOf(name.trim()))
+        } else {
+            writableDatabase.insertOrThrow("devices", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); put("name", name.trim())
+                put("type", type); put("hourly_rate_piasters", rate); put("created_at", System.currentTimeMillis())
+            })
+        }
+    }
+
+    fun updateDevice(oldName: String, newName: String, type: String, rate: Long) {
+        require(oldName.isNotBlank() && newName.isNotBlank() && rate >= 0)
+        val active = readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM sessions WHERE device_name=? AND status='active'", arrayOf(oldName)
+        ).use { it.moveToFirst(); it.getInt(0) }
+        require(active == 0) { "أنه الجلسة النشطة قبل تغيير اسم الجهاز." }
+        val changed = writableDatabase.update("devices", ContentValues().apply {
+            put("name", newName.trim()); put("type", type); put("hourly_rate_piasters", rate)
+        }, "name=?", arrayOf(oldName))
+        require(changed == 1) { "الجهاز غير موجود." }
+    }
+
+    fun setDeviceRate(name: String, rate: Long) {
+        require(rate >= 0)
+        val changed = writableDatabase.update("devices", ContentValues().apply {
+            put("hourly_rate_piasters", rate)
+        }, "name=?", arrayOf(name))
+        require(changed == 1) { "الجهاز غير موجود." }
     }
 
     fun deleteDevice(name: String) {
