@@ -11,11 +11,11 @@ import java.util.UUID
 data class LocalSession(
     val id: String, val deviceName: String, val startedAt: Long,
     val endsAt: Long?, val hourlyRatePiasters: Long, val status: String,
-    val playMode: String = "single"
+    val playMode: String = "single", val shiftId: String? = null
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 5) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -26,13 +26,13 @@ class LocalStore private constructor(context: Context) :
             id TEXT PRIMARY KEY NOT NULL, device_name TEXT NOT NULL, started_at INTEGER NOT NULL,
             ends_at INTEGER, hourly_rate_piasters INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'active', ended_at INTEGER, amount_piasters INTEGER,
-            play_mode TEXT NOT NULL DEFAULT 'single')""")
+            play_mode TEXT NOT NULL DEFAULT 'single', shift_id TEXT)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS devices (
             id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL,
             hourly_rate_piasters INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS ledger (
             id TEXT PRIMARY KEY NOT NULL, session_id TEXT, kind TEXT NOT NULL,
-            amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, description TEXT NOT NULL)""")
+            amount_piasters INTEGER NOT NULL, occurred_at INTEGER NOT NULL, description TEXT NOT NULL, shift_id TEXT)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS drinks (
             id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE,
             price_piasters INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
@@ -40,7 +40,7 @@ class LocalStore private constructor(context: Context) :
         db.execSQL("""CREATE TABLE IF NOT EXISTS drink_orders (
             id TEXT PRIMARY KEY NOT NULL, drink_id TEXT, drink_name TEXT NOT NULL,
             quantity INTEGER NOT NULL, unit_price_piasters INTEGER NOT NULL,
-            total_piasters INTEGER NOT NULL, session_id TEXT, occurred_at INTEGER NOT NULL)""")
+            total_piasters INTEGER NOT NULL, session_id TEXT, occurred_at INTEGER NOT NULL, shift_id TEXT)""")
         db.execSQL("""CREATE TABLE IF NOT EXISTS shop_profile (
             id INTEGER PRIMARY KEY CHECK(id=1), shop_name TEXT NOT NULL DEFAULT 'MY CYBER',
             currency TEXT NOT NULL DEFAULT 'EGP')""")
@@ -64,6 +64,14 @@ class LocalStore private constructor(context: Context) :
             db.execSQL("""CREATE TABLE IF NOT EXISTS shifts (id TEXT PRIMARY KEY NOT NULL, employee_id TEXT NOT NULL, employee_name TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, status TEXT NOT NULL DEFAULT 'open')""")
             db.execSQL("CREATE INDEX IF NOT EXISTS shifts_status ON shifts(status)")
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE sessions ADD COLUMN shift_id TEXT")
+            db.execSQL("ALTER TABLE ledger ADD COLUMN shift_id TEXT")
+            db.execSQL("ALTER TABLE drink_orders ADD COLUMN shift_id TEXT")
+        }
+        db.execSQL("CREATE INDEX IF NOT EXISTS sessions_shift ON sessions(shift_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS ledger_shift ON ledger(shift_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS drink_orders_shift ON drink_orders(shift_id)")
     }
 
     fun addEmployee(name: String) {
@@ -183,12 +191,15 @@ class LocalStore private constructor(context: Context) :
         require(playMode == "single" || playMode == "multi")
         require(durationMinutes == null || durationMinutes in 1..1440)
         val now = System.currentTimeMillis()
+        val db = writableDatabase
+        val shiftId = currentOpenShiftId(db)
         val row = LocalSession(UUID.randomUUID().toString(), deviceName, now,
-            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active", playMode)
-        writableDatabase.insertOrThrow("sessions", null, ContentValues().apply {
+            durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active", playMode, shiftId)
+        db.insertOrThrow("sessions", null, ContentValues().apply {
             put("id", row.id); put("device_name", row.deviceName); put("started_at", row.startedAt)
             if (row.endsAt == null) putNull("ends_at") else put("ends_at", row.endsAt)
             put("hourly_rate_piasters", row.hourlyRatePiasters); put("status", row.status); put("play_mode", row.playMode)
+            if (shiftId == null) putNull("shift_id") else put("shift_id", shiftId)
         })
         return row
     }
@@ -203,7 +214,8 @@ class LocalStore private constructor(context: Context) :
                 if (c.isNull(c.getColumnIndexOrThrow("ends_at"))) null else c.getLong(c.getColumnIndexOrThrow("ends_at")),
                 c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")),
                 c.getString(c.getColumnIndexOrThrow("status")),
-                c.getString(c.getColumnIndexOrThrow("play_mode")))
+                c.getString(c.getColumnIndexOrThrow("play_mode")),
+                if (c.isNull(c.getColumnIndexOrThrow("shift_id"))) null else c.getString(c.getColumnIndexOrThrow("shift_id")))
         }
         return rows
     }
@@ -235,7 +247,9 @@ class LocalStore private constructor(context: Context) :
                     c.getLong(c.getColumnIndexOrThrow("started_at")),
                     if (c.isNull(c.getColumnIndexOrThrow("ends_at"))) null else c.getLong(c.getColumnIndexOrThrow("ends_at")),
                     c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")),
-                    c.getString(c.getColumnIndexOrThrow("status")))
+                    c.getString(c.getColumnIndexOrThrow("status")),
+                    c.getString(c.getColumnIndexOrThrow("play_mode")),
+                    if (c.isNull(c.getColumnIndexOrThrow("shift_id"))) null else c.getString(c.getColumnIndexOrThrow("shift_id")))
             }
             val boundedEnd = session.endsAt?.coerceAtMost(endedAt) ?: endedAt
             val elapsed = (boundedEnd - session.startedAt).coerceAtLeast(0L)
@@ -251,6 +265,7 @@ class LocalStore private constructor(context: Context) :
                 put("id", UUID.randomUUID().toString()); put("session_id", sessionId)
                 put("kind", "session_income"); put("amount_piasters", sessionAmount)
                 put("occurred_at", boundedEnd); put("description", "جلسة ${session.deviceName}")
+                if (session.shiftId == null) putNull("shift_id") else put("shift_id", session.shiftId)
             })
             db.setTransactionSuccessful()
             return JSONObject().put("id", session.id).put("deviceName", session.deviceName)
@@ -299,23 +314,26 @@ class LocalStore private constructor(context: Context) :
                 if (!c.moveToFirst()) throw IllegalArgumentException("المشروب غير موجود.")
                 c.getString(c.getColumnIndexOrThrow("name")) to c.getLong(c.getColumnIndexOrThrow("price_piasters"))
             }
-            if (sessionId != null) {
-                val active = db.rawQuery("SELECT COUNT(*) FROM sessions WHERE id=? AND status='active'",
-                    arrayOf(sessionId)).use { it.moveToFirst(); it.getInt(0) }
-                require(active == 1) { "الجلسة المحددة غير نشطة." }
-            }
+            val orderShiftId = if (sessionId != null) {
+                db.query("sessions", arrayOf("shift_id"), "id=? AND status='active'",
+                    arrayOf(sessionId), null, null, null).use { cur ->
+                    require(cur.moveToFirst()) { "الجلسة المحددة غير نشطة." }
+                    if (cur.isNull(0)) null else cur.getString(0)
+                }
+            } else currentOpenShiftId(db)
             val total = drink.second * quantity
             val now = System.currentTimeMillis()
             db.insertOrThrow("drink_orders", null, ContentValues().apply {
                 put("id", UUID.randomUUID().toString()); put("drink_id", drinkId); put("drink_name", drink.first)
                 put("quantity", quantity); put("unit_price_piasters", drink.second)
                 put("total_piasters", total); if (sessionId == null) putNull("session_id") else put("session_id", sessionId)
-                put("occurred_at", now)
+                put("occurred_at", now); if (orderShiftId == null) putNull("shift_id") else put("shift_id", orderShiftId)
             })
             db.insertOrThrow("ledger", null, ContentValues().apply {
                 put("id", UUID.randomUUID().toString()); if (sessionId == null) putNull("session_id") else put("session_id", sessionId)
                 put("kind", "drink_sale"); put("amount_piasters", total); put("occurred_at", now)
                 put("description", "${drink.first} × $quantity")
+                if (orderShiftId == null) putNull("shift_id") else put("shift_id", orderShiftId)
             })
             db.setTransactionSuccessful(); return total
         } finally { db.endTransaction() }
@@ -331,6 +349,8 @@ class LocalStore private constructor(context: Context) :
                     .put("hourlyRatePiasters", c.getLong(c.getColumnIndexOrThrow("hourly_rate_piasters")))
                     .put("playMode", c.getString(c.getColumnIndexOrThrow("play_mode")))
                     .put("status", c.getString(c.getColumnIndexOrThrow("status")))
+                val shiftIndex = c.getColumnIndexOrThrow("shift_id")
+                if (!c.isNull(shiftIndex)) item.put("shiftId", c.getString(shiftIndex))
                 val end = c.getColumnIndexOrThrow("ends_at"); val amount = c.getColumnIndexOrThrow("amount_piasters")
                 if (!c.isNull(end)) item.put("endsAt", c.getLong(end))
                 if (!c.isNull(amount)) item.put("amountPiasters", c.getLong(amount))
@@ -346,6 +366,30 @@ class LocalStore private constructor(context: Context) :
             arrayOf(kind)).use { it.moveToFirst(); it.getLong(0) }
         return JSONObject().put("sessionIncome", sum("session_income"))
             .put("drinkIncome", sum("drink_sale")).toString()
+    }
+
+    private fun currentOpenShiftId(db: SQLiteDatabase): String? =
+        db.query("shifts", arrayOf("id"), "status='open'", null, null, null, "opened_at DESC", "1").use { cur ->
+            if (cur.moveToFirst()) cur.getString(0) else null
+        }
+
+    fun shiftReportJson(shiftId: String): String {
+        val db = readableDatabase
+        fun sum(kind: String): Long = db.rawQuery(
+            "SELECT COALESCE(SUM(amount_piasters),0) FROM ledger WHERE shift_id=? AND kind=?",
+            arrayOf(shiftId, kind)).use { it.moveToFirst(); it.getLong(0) }
+        fun count(sql: String): Int = db.rawQuery(sql, arrayOf(shiftId)).use { it.moveToFirst(); it.getInt(0) }
+        val sessionIncome = sum("session_income")
+        val drinkIncome = sum("drink_sale")
+        val sessionCount = count("SELECT COUNT(*) FROM sessions WHERE shift_id=?")
+        val orderCount = count("SELECT COUNT(*) FROM drink_orders WHERE shift_id=?")
+        val closedSessions = count("SELECT COUNT(*) FROM sessions WHERE shift_id=? AND status='finished'")
+        return JSONObject().put("shiftId", shiftId)
+            .put("sessionIncome", sessionIncome).put("drinkIncome", drinkIncome)
+            .put("totalIncome", sessionIncome + drinkIncome)
+            .put("sessionCount", sessionCount).put("closedSessionCount", closedSessions)
+            .put("drinkOrderCount", orderCount).put("net", sessionIncome + drinkIncome)
+            .toString()
     }
 
     companion object {
