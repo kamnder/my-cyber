@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.PowerManager
 import java.util.concurrent.Executors
 
@@ -29,6 +31,11 @@ class SessionTimerService : Service() {
                 if (deadline != null && now >= deadline) {
                     val finished = store.finishSession(session.id, deadline)
                     if (finished != null) {
+                        runCatching {
+                            val alarm = ToneGenerator(AudioManager.STREAM_ALARM, 92)
+                            alarm.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 2600)
+                            handler.postDelayed({ runCatching { alarm.release() } }, 3000L)
+                        }.onFailure { android.util.Log.w(TAG, "Expiry sound unavailable", it) }
                         android.util.Log.i(TAG, "Session expired locally; durable TV lock command queued: " + session.deviceName)
                         sendBroadcast(Intent(ACTION_SESSION_FINISHED).setPackage(packageName)
                             .putExtra("sessionId", session.id).putExtra("deviceName", session.deviceName))
