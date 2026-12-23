@@ -65,7 +65,8 @@ class MainActivity : Activity() {
         navButtons.clear()
         listOf(Triple("الرئيسية", "home", "home"), Triple("الجلسات", "sessions", "timer"),
             Triple("الأجهزة", "devices", "device"), Triple("المشروبات", "drinks", "drink"),
-            Triple("الفواتير", "history", "invoice"), Triple("الإحصائيات", "stats", "stats"), Triple("الموظفون", "employees", "employees"), Triple("الإعدادات", "settings", "settings"))
+            Triple("الفواتير", "history", "invoice"), Triple("المصروفات", "expenses", "invoice"),
+            Triple("الإحصائيات", "stats", "stats"), Triple("الموظفون", "employees", "employees"), Triple("الإعدادات", "settings", "settings"))
             .forEach { (title, key, iconKind) ->
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
             "devices" -> renderDevices()
             "drinks" -> renderDrinks()
             "history" -> renderHistory()
+            "expenses" -> renderExpenses()
             "stats" -> renderStats()
             "settings" -> renderSettings()
             "employees" -> renderEmployees()
@@ -620,6 +622,68 @@ class MainActivity : Activity() {
             }
     }
 
+    private fun renderExpenses() {
+        section("سجل المصروفات")
+        val finance = org.json.JSONObject(store.financeJson())
+        card {
+            addView(label("إجمالي المصروفات", 13, muted))
+            addView(label(money(finance.optLong("expenses")), 24, orange, true))
+            addView(label("صافي المحل", 13, muted))
+            addView(label(money(finance.optLong("net")), 21, accent, true))
+            addView(button("＋  تسجيل مصروف جديد", orange) { expenseDialog() })
+        }
+        val rows = parse(store.expensesJson())
+        if (rows.length() == 0) card { addView(label("لا توجد مصروفات مسجلة بعد.", 13, muted)) }
+        for (i in 0 until rows.length()) {
+            val item = rows.getJSONObject(i)
+            card {
+                addView(label(item.optString("category"), 15, orange, true))
+                addView(label(item.optString("description"), 14, white))
+                addView(label(money(item.optLong("amountPiasters")), 18, white, true))
+                addView(label(java.text.SimpleDateFormat("yyyy/MM/dd • hh:mm a", java.util.Locale("ar")).format(java.util.Date(item.optLong("occurredAt"))), 11, muted))
+                addView(button("✎  تعديل المصروف", blue) { expenseDialog(item) })
+                addView(button("⌫  حذف المصروف", panel) {
+                    AlertDialog.Builder(this).setTitle("حذف المصروف؟")
+                        .setMessage("سيتم حذف السجل من حسابات المصروفات والصافي.")
+                        .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
+                            runCatching { store.deleteExpense(item.optString("id")); render() }
+                                .onFailure { toast(it.message ?: "تعذر حذف المصروف.") }
+                        }.show()
+                })
+            }
+        }
+    }
+
+    private fun expenseDialog(existing: org.json.JSONObject? = null) {
+        val categories = listOf("كهرباء", "إيجار", "صيانة", "مشتريات", "رواتب", "إنترنت واتصالات", "نظافة", "أخرى")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val category = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categories)
+            val index = categories.indexOf(existing?.optString("category")).takeIf { it >= 0 } ?: 0
+            setSelection(index)
+        }
+        val description = field("وصف المصروف / الجهة").apply { setText(existing?.optString("description") ?: "") }
+        val amount = field("المبلغ بالجنيه").apply { setText(existing?.let { (it.optLong("amountPiasters") / 100.0).toString() } ?: "") }
+        box.addView(label("تصنيف المصروف", 12, muted)); box.addView(category)
+        box.addView(description); box.addView(amount)
+        val dialog = AlertDialog.Builder(this).setTitle(if (existing == null) "تسجيل مصروف" else "تعديل المصروف")
+            .setView(box).setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = amount.text.toString().trim().toDoubleOrNull()
+                if (description.text.isBlank() || value == null || value <= 0) {
+                    toast("أدخل وصفاً ومبلغاً أكبر من صفر."); return@setOnClickListener
+                }
+                runCatching {
+                    if (existing == null) store.addExpense(category.selectedItem.toString(), description.text.toString(), (value * 100).toLong())
+                    else store.updateExpense(existing.optString("id"), category.selectedItem.toString(), description.text.toString(), (value * 100).toLong())
+                    dialog.dismiss(); toast("تم حفظ المصروف على الهاتف."); render()
+                }.onFailure { toast(it.message ?: "تعذر حفظ المصروف.") }
+            }
+        }
+        dialog.show()
+    }
+
     private fun renderHistory() {
         section("ملخص الإيرادات")
         val finance = org.json.JSONObject(store.financeJson())
@@ -628,7 +692,9 @@ class MainActivity : Activity() {
             addView(label(money(finance.optLong("sessionIncome")), 22, white, true))
             addView(label("إيرادات المشروبات", 13, muted))
             addView(label(money(finance.optLong("drinkIncome")), 22, white, true))
-            addView(label("الإجمالي: ${money(finance.optLong("sessionIncome") + finance.optLong("drinkIncome"))}", 17, accent, true))
+            addView(label("إجمالي الإيرادات: ${money(finance.optLong("totalIncome"))}", 17, accent, true))
+            addView(label("إجمالي المصروفات: ${money(finance.optLong("expenses"))}", 16, orange, true))
+            addView(label("صافي المحل: ${money(finance.optLong("net"))}", 19, accent, true))
         }
         section("آخر الجلسات")
         val sessions = parse(store.sessionsJson())
@@ -649,7 +715,10 @@ class MainActivity : Activity() {
         val finished = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("status") == "finished" }
         val sessionsIncome = finance.optLong("sessionIncome")
         val drinksIncome = finance.optLong("drinkIncome")
+        val expensesTotal = finance.optLong("expenses")
         metricCard("إجمالي الإيرادات", money(sessionsIncome + drinksIncome), "stats")
+        metricCard("إجمالي المصروفات", money(expensesTotal), "invoice")
+        metricCard("صافي المحل", money(sessionsIncome + drinksIncome - expensesTotal), "stats")
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         metrics.addView(metricTile("الجلسات", money(sessionsIncome), accent), LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(6) })
         metrics.addView(metricTile("المشروبات", money(drinksIncome), blue), LinearLayout.LayoutParams(0,-2,1f))
