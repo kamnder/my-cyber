@@ -2,7 +2,7 @@ name: Build MY CYBER TV APK
 
 on:
   push:
-    branches: [feature/local-tv-control]
+    branches: [feature/local-tv-control, feature/local-first-phone]
     paths:
       - 'android-tv/**'
       - '.github/workflows/tv-apk.yml'
