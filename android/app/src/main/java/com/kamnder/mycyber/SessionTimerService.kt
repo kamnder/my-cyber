@@ -21,7 +21,7 @@ class SessionTimerService : Service() {
     private val store by lazy { LocalStore.get(applicationContext) }
     private var cpuWakeLock: PowerManager.WakeLock? = null
     @Volatile private var pendingTvCommands = 0
-    private val tick = object : Runnable {
+    private val tick: Runnable = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
             store.activeSessions().forEach { session ->
