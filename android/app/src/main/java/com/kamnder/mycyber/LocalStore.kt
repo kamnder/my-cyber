@@ -408,6 +408,8 @@ class LocalStore private constructor(context: Context) :
                 if (!c.isNull(shiftIndex)) item.put("shiftId", c.getString(shiftIndex))
                 val end = c.getColumnIndexOrThrow("ends_at"); val amount = c.getColumnIndexOrThrow("amount_piasters")
                 if (!c.isNull(end)) item.put("endsAt", c.getLong(end))
+                val ended = c.getColumnIndexOrThrow("ended_at")
+                if (!c.isNull(ended)) item.put("endedAt", c.getLong(ended))
                 if (!c.isNull(amount)) item.put("amountPiasters", c.getLong(amount))
                 array.put(item)
             }
