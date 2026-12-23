@@ -64,27 +64,35 @@ class MainActivity : Activity() {
             setBackgroundColor(background)
         }
         val brand = TextView(this).apply {
-            text = "MY CYBER"
-            textSize = 25f
+            text = "تعالا العب GAME"
+            textSize = 38f
             gravity = Gravity.CENTER
-            letterSpacing = 0.18f
+            letterSpacing = 0.04f
+            setPadding(0, 0, 0, 18)
             setTextColor(android.graphics.Color.rgb(0, 220, 190))
+        }
+        val controller = TextView(this).apply {
+            text = "🎮"
+            textSize = 64f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 18)
         }
         val headline = TextView(this).apply {
             text = "الوقت خلص"
-            textSize = 42f
+            textSize = 58f
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 12)
+            setPadding(0, 12, 0, 16)
             setTextColor(android.graphics.Color.WHITE)
         }
         val message = TextView(this).apply {
             text = "سلّم الدراعات وحاسب"
-            textSize = 34f
+            textSize = 44f
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 28)
+            setPadding(0, 8, 0, 18)
             setTextColor(android.graphics.Color.rgb(255, 190, 70))
         }
         root.addView(brand)
+        root.addView(controller)
         root.addView(headline)
         root.addView(message)
         setContentView(root)
