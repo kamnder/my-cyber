@@ -7,12 +7,15 @@ import android.os.Build
 import android.util.Log
 
 /**
- * Restores the MY CYBER TV lock screen and local command service after the TV boots.
- * Android reconnects to previously saved Wi-Fi networks automatically.
+ * Starts the local command listener and requests the lock screen after boot.
+ * The HOME launcher intent in the manifest is the fallback for TV firmwares
+ * that restrict background activity launches from BOOT_COMPLETED.
  */
 class TvBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED) return
 
         try {
             val serviceIntent = Intent(context, LocalTvCommandService::class.java)
@@ -21,15 +24,29 @@ class TvBootReceiver : BroadcastReceiver() {
             } else {
                 context.startService(serviceIntent)
             }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start local TV command service", error)
+        }
 
+        try {
             val screenIntent = Intent(context, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_LOCKED, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
             }
             context.startActivity(screenIntent)
-            Log.i("MyCyberTvBoot", "MY CYBER TV startup requested")
+            Log.i(TAG, "MY CYBER TV lock screen launch requested for $action")
         } catch (error: Exception) {
-            Log.e("MyCyberTvBoot", "Could not restore MY CYBER TV after boot", error)
+            // Some TV launchers block background activity starts. Selecting
+            // MY CYBER TV as the HOME app makes Android open it on boot instead.
+            Log.e(TAG, "TV firmware blocked automatic activity launch; HOME launcher fallback is available", error)
         }
+    }
+
+    companion object {
+        private const val TAG = "MyCyberTvBoot"
     }
 }
