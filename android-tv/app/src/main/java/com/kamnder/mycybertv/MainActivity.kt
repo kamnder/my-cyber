@@ -214,6 +214,14 @@ class MainActivity : Activity() {
         }
 
         try {
+            val settingsPackage = launchIntent.component?.packageName
+                ?: installedMatch?.packageName
+                ?: launcherMatch?.launchIntent?.component?.packageName
+            if (settingsPackage.isNullOrBlank()) {
+                prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_STATE, "FAILED").apply()
+                return
+            }
+            prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_PACKAGE, settingsPackage).apply()
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launchIntent)
             prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_STATE, "OPENED").apply()
