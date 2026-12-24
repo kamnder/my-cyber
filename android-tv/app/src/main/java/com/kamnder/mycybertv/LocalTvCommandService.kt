@@ -12,11 +12,14 @@ import android.os.Handler
 import android.os.Looper
 import android.net.wifi.WifiManager
 import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.util.Log
 import java.net.InetSocketAddress
@@ -40,6 +43,7 @@ class LocalTvCommandService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lockOverlay: View? = null
+    private var activeFrameOverlay: View? = null
     private lateinit var windowManager: WindowManager
 
     override fun onCreate() {
@@ -190,33 +194,46 @@ class LocalTvCommandService : Service() {
                 if (!permission) {
                     JSONObject().put("ok", false).put("error", "OVERLAY_PERMISSION_REQUIRED")
                         .put("overlayPermission", false).put("state", currentDisplayState())
-                } else if (!runDisplayAction { showLockOverlay() }) {
+                } else if (!runDisplayAction {
+                    hideActiveFrameOverlay()
+                    showLockOverlay()
+                }) {
                     JSONObject().put("ok", false).put("error", "DISPLAY_ACTION_TIMEOUT")
                         .put("overlayPermission", true).put("state", currentDisplayState())
                 } else {
-                    val visible = lockOverlay?.isAttachedToWindow == true
-                    JSONObject().put("ok", visible)
+                    val lockVisible = lockOverlay?.isAttachedToWindow == true
+                    val frameVisible = activeFrameOverlay?.isAttachedToWindow == true
+                    val applied = lockVisible && !frameVisible
+                    JSONObject().put("ok", applied)
                         .put("state", currentDisplayState())
-                        .put("overlayVisible", visible)
+                        .put("overlayVisible", lockVisible)
+                        .put("activeFrameVisible", frameVisible)
                         .put("overlayPermission", true)
-                        .put("error", if (visible) JSONObject.NULL else "OVERLAY_NOT_ATTACHED")
+                        .put("error", if (applied) JSONObject.NULL else "LOCK_DISPLAY_NOT_APPLIED")
                 }
             }
             "SET_ACTIVE" -> {
-                if (!runDisplayAction { hideLockOverlay() }) {
+                if (!runDisplayAction {
+                    hideLockOverlay()
+                    showActiveFrameOverlay()
+                }) {
                     JSONObject().put("ok", false).put("error", "DISPLAY_ACTION_TIMEOUT")
                         .put("state", currentDisplayState())
                 } else {
-                    val hidden = lockOverlay == null || lockOverlay?.isAttachedToWindow != true
-                    JSONObject().put("ok", hidden)
+                    val lockHidden = lockOverlay == null || lockOverlay?.isAttachedToWindow != true
+                    val frameVisible = activeFrameOverlay?.isAttachedToWindow == true
+                    val applied = lockHidden && frameVisible
+                    JSONObject().put("ok", applied)
                         .put("state", currentDisplayState())
-                        .put("overlayVisible", !hidden)
-                        .put("error", if (hidden) JSONObject.NULL else "OVERLAY_STILL_ATTACHED")
+                        .put("overlayVisible", !lockHidden)
+                        .put("activeFrameVisible", frameVisible)
+                        .put("error", if (applied) JSONObject.NULL else "ACTIVE_FRAME_NOT_APPLIED")
                 }
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
                 .put("state", currentDisplayState())
                 .put("overlayVisible", lockOverlay?.isAttachedToWindow == true)
+                .put("activeFrameVisible", activeFrameOverlay?.isAttachedToWindow == true)
                 .put("overlayPermission", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
             else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
         }
@@ -241,8 +258,78 @@ class LocalTvCommandService : Service() {
         }
     }
 
-    private fun currentDisplayState(): String =
-        if (lockOverlay?.isAttachedToWindow == true) "BLACK" else "ACTIVE"
+    private fun currentDisplayState(): String = when {
+        lockOverlay?.isAttachedToWindow == true -> "BLACK"
+        activeFrameOverlay?.isAttachedToWindow == true -> "ACTIVE_FRAME"
+        else -> "NO_DISPLAY_LAYER"
+    }
+
+    /** A transparent full-screen layer with only a thin visible border. */
+    private fun showActiveFrameOverlay() {
+        if (activeFrameOverlay?.isAttachedToWindow == true) return
+        if (activeFrameOverlay != null) activeFrameOverlay = null
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Overlay permission is missing; active frame cannot be displayed")
+            return
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false
+            isFocusable = false
+        }
+        val border = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), Color.rgb(35, 220, 125))
+                cornerRadius = dp(8).toFloat()
+            }
+            isClickable = false
+            isFocusable = false
+        }
+        val margins = dp(5)
+        root.addView(border, FrameLayout.LayoutParams(-1, -1).apply {
+            setMargins(margins, margins, margins, margins)
+        })
+        @Suppress("DEPRECATION")
+        val type = if (Build.VERSION.SDK_INT >= 26)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        try {
+            windowManager.addView(root, params)
+            activeFrameOverlay = root
+            Log.i(TAG, "Transparent active-session frame displayed")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not display active-session frame", error)
+        }
+    }
+
+    private fun hideActiveFrameOverlay() {
+        val view = activeFrameOverlay ?: return
+        try {
+            if (view.isAttachedToWindow) windowManager.removeView(view)
+            if (!view.isAttachedToWindow) {
+                activeFrameOverlay = null
+                Log.i(TAG, "Active-session frame removed")
+            } else {
+                Log.e(TAG, "Active-session frame is still attached after removeView")
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not remove active-session frame", error)
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
 
     /**
