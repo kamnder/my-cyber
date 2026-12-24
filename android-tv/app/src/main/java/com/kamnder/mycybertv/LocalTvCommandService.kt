@@ -8,7 +8,16 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
 import android.net.wifi.WifiManager
+import android.graphics.PixelFormat
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.util.Log
 import java.net.InetSocketAddress
 import org.json.JSONObject
@@ -27,22 +36,32 @@ class LocalTvCommandService : Service() {
     private val listenerRunning = AtomicBoolean(false)
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lockOverlay: View? = null
+    private lateinit var windowManager: WindowManager
 
     override fun onCreate() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, notification())
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         ensurePin()
         acquireRuntimeLocks()
         ensureListener()
+        mainHandler.post { showLockOverlay() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureListener()
+        when (intent?.action) {
+            ACTION_SERVICE_SHOW_BLACK -> mainHandler.post { showLockOverlay() }
+            ACTION_SERVICE_HIDE_BLACK -> mainHandler.post { hideLockOverlay() }
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         try { server?.close() } catch (_: Exception) { }
+        mainHandler.post { hideLockOverlay() }
         try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) { }
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) { }
         worker.shutdownNow()
@@ -165,15 +184,13 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                mainHandler.post { showLockOverlay() }
                 sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
-                showLockedScreen()
                 JSONObject().put("ok", true).put("state", "BLACK")
+                    .put("overlayPermission", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
             }
             "SET_ACTIVE" -> {
-                // The TV app is configured as the HOME launcher. If its lock/setup
-                // Activity is visible, let its receiver finish it and return to HOME.
-                // Never start MainActivity here: launching then immediately finishing
-                // it causes a visible flash on Android TV.
+                mainHandler.post { hideLockOverlay() }
                 sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
                 JSONObject().put("ok", true).put("state", "ACTIVE")
             }
@@ -182,12 +199,67 @@ class LocalTvCommandService : Service() {
         }
     }
 
-    private fun showLockedScreen() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LOCKED, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    /**
+     * Lock UI is a system overlay owned by this foreground service.
+     * Removing it never stops the local command listener.
+     */
+    private fun showLockOverlay() {
+        if (lockOverlay != null) return
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Overlay permission is missing")
+            return
         }
-        startActivity(intent)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 36, 48, 36)
+            setBackgroundColor(android.graphics.Color.rgb(8, 11, 17))
+            isClickable = true
+            isFocusable = false
+        }
+        fun label(value: String, size: Float, color: Int, bottom: Int): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                setTextColor(color)
+                setPadding(12, 12, 12, bottom)
+                isFocusable = false
+            }
+        root.addView(label("🎮", 76f, android.graphics.Color.WHITE, 12),
+            LinearLayout.LayoutParams(-1, -2))
+        root.addView(label("MY CYBER", 30f, android.graphics.Color.rgb(35, 220, 125), 24),
+            LinearLayout.LayoutParams(-1, -2))
+        root.addView(label("الوقت خلص، سلّم الدراعات وحاسب", 27f, android.graphics.Color.WHITE, 18),
+            LinearLayout.LayoutParams(-1, -2))
+        val type = if (Build.VERSION.SDK_INT >= 26)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.OPAQUE
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        try {
+            windowManager.addView(root, params)
+            lockOverlay = root
+            Log.i(TAG, "Lock overlay displayed")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not display lock overlay", error)
+        }
+    }
+
+    private fun hideLockOverlay() {
+        val view = lockOverlay ?: return
+        try { windowManager.removeView(view) }
+        catch (error: Exception) { Log.w(TAG, "Could not remove lock overlay", error) }
+        lockOverlay = null
+        Log.i(TAG, "Lock overlay removed; listener remains active")
     }
 
     private fun notification(): Notification {
@@ -225,6 +297,8 @@ class LocalTvCommandService : Service() {
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
         const val ACTION_SHOW_BLACK = "com.kamnder.mycybertv.SHOW_BLACK"
+        const val ACTION_SERVICE_SHOW_BLACK = "com.kamnder.mycybertv.SERVICE_SHOW_BLACK"
+        const val ACTION_SERVICE_HIDE_BLACK = "com.kamnder.mycybertv.SERVICE_HIDE_BLACK"
         private const val TAG = "MyCyberTvService"
         private const val CHANNEL_ID = "mycyber_tv_local"
         private const val NOTIFICATION_ID = 3888
