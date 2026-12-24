@@ -165,19 +165,25 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                prefs.edit().putString(KEY_SCREEN_STATE, "LOCKED_REQUESTED").apply()
                 sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
                 showLockedScreen()
-                JSONObject().put("ok", true).put("state", "BLACK")
+                JSONObject().put("ok", true).put("state", "LOCKED_REQUESTED")
             }
             "SET_ACTIVE" -> {
-                // The setup Activity is already visible when the phone starts a session.
-                // Notify that existing Activity and send its task to the background.
-                // Do not launch/relaunch MainActivity from the service: doing so can
-                // briefly bring the MY CYBER UI over the HDMI source again.
-                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
-                JSONObject().put("ok", true).put("state", "ACTIVE")
+                // Reproduce the physical HOME button through Android Accessibility.
+                // Do not report success if the user has not enabled the service.
+                val sent = HomeActionAccessibilityService.requestHome()
+                if (!sent) {
+                    JSONObject().put("ok", false).put("error", "ACCESSIBILITY_SERVICE_DISABLED")
+                } else {
+                    prefs.edit().putString(KEY_SCREEN_STATE, "HOME_REQUESTED").apply()
+                    JSONObject().put("ok", true).put("state", "HOME_REQUESTED")
+                        .put("method", "ACCESSIBILITY_GLOBAL_ACTION_HOME")
+                }
             }
-            "GET_STATE" -> JSONObject().put("ok", true).put("paired", true).put("state", "READY")
+            "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
+                .put("state", prefs.getString(KEY_SCREEN_STATE, "SETUP"))
             else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
         }
     }
@@ -222,6 +228,7 @@ class LocalTvCommandService : Service() {
         const val PREFS = "mycyber_tv_local"
         const val KEY_PIN = "pairing_pin"
         const val KEY_TOKEN = "pairing_token"
+        const val KEY_SCREEN_STATE = "screen_state"
         private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
