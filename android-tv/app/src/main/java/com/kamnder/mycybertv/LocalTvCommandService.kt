@@ -209,13 +209,20 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                // Do not launch MainActivity from the background: Android/vendor TV
+                // launch restrictions can leave the Settings app in front until HOME.
+                // Put an opaque MY CYBER lock layer directly above the current TV app.
                 prefs.edit().putString(KEY_SCREEN_STATE, "LOCK_REQUESTED").apply()
-                removeActiveOverlay()
-                sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
-                showLockedScreen()
-                val shown = awaitScreenState("LOCKED")
-                if (shown) JSONObject().put("ok", true).put("state", "LOCKED")
-                else JSONObject().put("ok", false).put("state", "LOCK_REQUESTED").put("error", "SCREEN_NOT_UPDATED")
+                val shown = showLockedOverlay()
+                if (shown) {
+                    prefs.edit().putString(KEY_SCREEN_STATE, "LOCKED")
+                        .putString(KEY_OVERLAY_STATE, "VISIBLE").apply()
+                    JSONObject().put("ok", true).put("state", "LOCKED")
+                        .put("overlay", "VISIBLE")
+                } else {
+                    JSONObject().put("ok", false).put("state", "LOCK_REQUESTED")
+                        .put("error", "LOCK_OVERLAY_FAILED")
+                }
             }
             "SET_ACTIVE" -> {
                 // Show the active-session screen, then let MainActivity launch
@@ -301,6 +308,101 @@ class LocalTvCommandService : Service() {
             Thread.currentThread().interrupt()
         }
         return false
+    }
+
+    /**
+     * Draw an opaque, non-interactive lock layer over the current TV app.
+     * This avoids a background Activity launch when a session ends, which
+     * some Android TV launchers defer until the user presses HOME.
+     */
+    private fun showLockedOverlay(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_OVERLAY_STATE, "PERMISSION_REQUIRED").apply()
+            return false
+        }
+
+        val latch = CountDownLatch(1)
+        var shown = false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+                activeOverlay?.let { old -> runCatching { manager.removeView(old) } }
+                val root = FrameLayout(this).apply {
+                    setBackgroundColor(Color.rgb(8, 11, 17))
+                    isClickable = false
+                    isFocusable = false
+                }
+                val content = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(32), dp(24), dp(32), dp(24))
+                }
+                val logo = TextView(this).apply {
+                    text = "🎮"
+                    textSize = 76f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                }
+                val brand = TextView(this).apply {
+                    text = "MY CYBER"
+                    textSize = 30f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(35, 220, 125))
+                    setPadding(0, dp(12), 0, dp(24))
+                }
+                val message = TextView(this).apply {
+                    text = "الوقت خلص، سلّم الدراعات وحاسب"
+                    textSize = 25f
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    setTextColor(Color.WHITE)
+                }
+                content.addView(logo, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+                content.addView(brand, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+                content.addView(message, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+                root.addView(content, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT))
+
+                @Suppress("DEPRECATION")
+                val legacyOverlayType = WindowManager.LayoutParams.TYPE_PHONE
+                val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else legacyOverlayType
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    overlayType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.OPAQUE
+                ).apply { gravity = Gravity.TOP or Gravity.START }
+
+                manager.addView(root, params)
+                activeOverlay = root
+                shown = true
+                Log.i(TAG, "Opaque MY CYBER lock overlay is visible above the TV app")
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not show MY CYBER lock overlay", error)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(KEY_OVERLAY_STATE, "FAILED").apply()
+            } finally {
+                latch.countDown()
+            }
+        }
+        return try { latch.await(3, TimeUnit.SECONDS) && shown }
+        catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
     }
 
     /**
