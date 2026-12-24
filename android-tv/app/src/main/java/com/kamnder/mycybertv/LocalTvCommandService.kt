@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -41,11 +44,30 @@ class LocalTvCommandService : Service() {
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     @Volatile private var activeOverlay: View? = null
+    private val foregroundWindowReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val foregroundPackage = intent?.getStringExtra(EXTRA_FOREGROUND_PACKAGE) ?: return
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val expectedPackage = prefs.getString(KEY_SETTINGS_APP_PACKAGE, null)
+            if (prefs.getString(KEY_SCREEN_STATE, null) != "ACTIVE" || foregroundPackage != expectedPackage) return
+            Log.i(TAG, "TV Settings became foreground; refreshing MY CYBER overlay")
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_SCREEN_STATE, null) == "ACTIVE") {
+                    val shown = showActiveOverlay()
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString(KEY_OVERLAY_STATE, if (shown) "VISIBLE" else "FAILED").apply()
+                }
+            }, 180L)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, notification())
         ensurePin()
+        val foregroundFilter = IntentFilter(ACTION_SETTINGS_WINDOW_FOREGROUND)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(foregroundWindowReceiver, foregroundFilter, RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(foregroundWindowReceiver, foregroundFilter)
         acquireRuntimeLocks()
         ensureListener()
     }
@@ -56,6 +78,7 @@ class LocalTvCommandService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(foregroundWindowReceiver) } catch (_: Exception) { }
         try { server?.close() } catch (_: Exception) { }
         try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) { }
         removeActiveOverlay()
@@ -450,10 +473,13 @@ class LocalTvCommandService : Service() {
         const val KEY_SCREEN_STATE = "screen_state"
         const val KEY_SETTINGS_APP_STATE = "settings_app_state"
         const val KEY_OVERLAY_STATE = "active_overlay_state"
+        const val KEY_SETTINGS_APP_PACKAGE = "settings_app_package"
         private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
         const val ACTION_SHOW_BLACK = "com.kamnder.mycybertv.SHOW_BLACK"
+        const val ACTION_SETTINGS_WINDOW_FOREGROUND = "com.kamnder.mycybertv.SETTINGS_WINDOW_FOREGROUND"
+        const val EXTRA_FOREGROUND_PACKAGE = "foreground_package"
         private const val TAG = "MyCyberTvService"
         private const val CHANNEL_ID = "mycyber_tv_local"
         private const val NOTIFICATION_ID = 3888
