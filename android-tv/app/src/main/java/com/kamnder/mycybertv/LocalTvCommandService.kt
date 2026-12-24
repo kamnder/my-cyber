@@ -57,6 +57,12 @@ class LocalTvCommandService : Service() {
         }.onFailure { Log.w(TAG, "Could not acquire CPU wake lock", it) }
         runCatching {
             val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+            // ATA Android 9 permits apps to re-enable Wi-Fi. Newer Android versions
+            // manage this toggle themselves; saved networks reconnect automatically.
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && !wifi.isWifiEnabled) {
+                @Suppress("DEPRECATION")
+                wifi.isWifiEnabled = true
+            }
             @Suppress("DEPRECATION")
             wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL, "MY_CYBER_TV:WiFi")
                 .apply { setReferenceCounted(false); acquire() }
