@@ -13,6 +13,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,7 +25,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> { /* HOME action is handled by accessibility service. */ }
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> showTransparentPassThrough()
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -44,7 +47,7 @@ class MainActivity : Activity() {
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
 
         if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
-            hideActivityWindow()
+            showTransparentPassThrough()
             return
         }
         if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
@@ -65,7 +68,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> hideActivityWindow()
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> showTransparentPassThrough()
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
         }
     }
@@ -76,21 +79,30 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Keep this Activity registered as HOME, but make its Android window transparent
-     * and non-touchable so the TV input behind Android can remain visible.
-     * Do not finish the Activity or move the HOME task to the background.
+     * Keep the HOME Activity and command service alive while making only its
+     * Activity window transparent. This tests whether the TV compositor can
+     * reveal the HDMI/video layer behind the app; it does not switch inputs.
      */
-    private fun hideActivityWindow() {
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+    private fun showTransparentPassThrough() {
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         val params = window.attributes
-        params.alpha = 0f
+        params.dimAmount = 0f
         window.attributes = params
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        })
     }
 
     private fun restoreActivityWindow() {
-        val params = window.attributes
-        params.alpha = 1f
-        window.attributes = params
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
     }
 
