@@ -204,6 +204,7 @@ class LocalTvCommandService : Service() {
                     val lockVisible = lockOverlay?.isAttachedToWindow == true
                     val frameVisible = activeFrameOverlay?.isAttachedToWindow == true
                     val applied = lockVisible && !frameVisible
+                    if (applied) notifyActivity(LocalTvCommandService.ACTION_SHOW_BLACK)
                     JSONObject().put("ok", applied)
                         .put("state", currentDisplayState())
                         .put("overlayVisible", lockVisible)
@@ -223,6 +224,7 @@ class LocalTvCommandService : Service() {
                     val lockHidden = lockOverlay == null || lockOverlay?.isAttachedToWindow != true
                     val frameVisible = activeFrameOverlay?.isAttachedToWindow == true
                     val applied = lockHidden && frameVisible
+                    if (applied) notifyActivity(LocalTvCommandService.ACTION_SHOW_ACTIVE)
                     JSONObject().put("ok", applied)
                         .put("state", currentDisplayState())
                         .put("overlayVisible", !lockHidden)
@@ -255,6 +257,20 @@ class LocalTvCommandService : Service() {
         catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             false
+        }
+    }
+
+    /**
+     * Notify the visible setup Activity only after WindowManager confirms
+     * the requested display layer is attached. The Activity moves its task
+     * behind the TV content; this service and its TCP listener stay alive.
+     */
+    private fun notifyActivity(action: String) {
+        try {
+            sendBroadcast(Intent(action).setPackage(packageName))
+            Log.i(TAG, "Display state broadcast sent: $action")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not notify TV Activity: $action", error)
         }
     }
 
