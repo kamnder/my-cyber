@@ -8,8 +8,9 @@ import android.util.Log
 
 /**
  * Starts the local command listener and requests the lock screen after boot.
- * The HOME launcher intent in the manifest is the fallback for TV firmwares
- * that restrict background activity launches from BOOT_COMPLETED.
+ * MY CYBER TV is intentionally not registered as the HOME launcher, so the
+ * OEM TV/HDMI activity can remain underneath and become visible when our UI
+ * is backgrounded for an active gaming session.
  */
 class TvBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -40,8 +41,9 @@ class TvBootReceiver : BroadcastReceiver() {
             context.startActivity(screenIntent)
             Log.i(TAG, "MY CYBER TV lock screen launch requested for $action")
         } catch (error: Exception) {
-            // Some TV launchers block background activity starts. Selecting
-            // MY CYBER TV as the HOME app makes Android open it on boot instead.
+            // Some TV firmwares block background activity starts from boot.
+            // In that case the user may need to allow MY CYBER TV auto-start
+            // in the TV's system settings; do not make it the HOME launcher.
             Log.e(TAG, "TV firmware blocked automatic activity launch; HOME launcher fallback is available", error)
         }
     }
