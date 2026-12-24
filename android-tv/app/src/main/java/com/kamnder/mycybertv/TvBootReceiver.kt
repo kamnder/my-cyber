@@ -7,14 +7,8 @@ import android.os.Build
 import android.util.Log
 
 /**
- * Starts the always-on local command listener and requests the lock Activity
- * after boot. MY CYBER TV is intentionally NOT registered as the HOME app:
- * finishing the lock Activity on SET_ACTIVE must return to the previous
- * TV/HDMI content instead of Android immediately relaunching this Activity.
- *
- * Some Android TV firmware blocks Activity launches from BOOT_COMPLETED.
- * On those devices the listener still starts, but automatic lock-screen
- * launch at boot may require a firmware-supported autostart permission.
+ * Starts the local command listener and requests the lock screen after boot.
+ * MY CYBER TV remains the HOME app so the lock screen can be the boot screen.
  */
 class TvBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
