@@ -211,7 +211,7 @@ class LocalTvCommandService : Service() {
                 } else {
                     val settingsState = awaitSettingsAppLaunch()
                     if (settingsState == "OPENED") {
-                        val overlayShown = showActiveOverlay()
+                        val overlayShown = showActiveOverlayAfterSettingsLaunch()
                         if (overlayShown) {
                             prefs.edit().putString(KEY_OVERLAY_STATE, "VISIBLE").apply()
                             JSONObject().put("ok", true).put("state", "ACTIVE")
@@ -252,6 +252,32 @@ class LocalTvCommandService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
+    }
+
+    /**
+     * The vendor TV Settings app can finish its first-launch window transition
+     * after startActivity() returns. Re-add the passive overlay after that
+     * transition so it is above the newly focused app without pressing HOME.
+     */
+    private fun showActiveOverlayAfterSettingsLaunch(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_OVERLAY_STATE, "PERMISSION_REQUIRED").apply()
+            return false
+        }
+        try {
+            Thread.sleep(900)
+            repeat(4) { attempt ->
+                if (showActiveOverlay()) {
+                    Log.i(TAG, "Active overlay placed after settings launch, attempt ${attempt + 1}")
+                    return true
+                }
+                Thread.sleep(450)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return false
     }
 
     /**
