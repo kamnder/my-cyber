@@ -30,8 +30,12 @@ object TvLocalClient {
         }.getOrDefault(emptyList())
     }
 
-    fun findByDeviceName(context: Context, deviceName: String): LocalTv? =
-        load(context).singleOrNull { it.deviceName == deviceName }
+    fun findByDeviceName(context: Context, deviceName: String): LocalTv? {
+        val target = deviceName.trim().replace(Regex("\\s+"), " ")
+        return load(context).firstOrNull {
+            it.deviceName.trim().replace(Regex("\\s+"), " ").equals(target, ignoreCase = true)
+        }
+    }
 
     fun pair(host: String, pin: String, deviceName: String): LocalTv {
         require(host.isNotBlank()) { "أدخل عنوان IP للشاشة." }
