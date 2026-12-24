@@ -36,6 +36,11 @@ class MainActivity : Activity() {
             setTurnScreenOn(true)
         }
         startLocalService()
+        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
+            // Active-session command: this Activity must not leave the setup UI visible.
+            finish()
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
         val filter = IntentFilter().apply {
             addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
@@ -59,7 +64,10 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent?.getBooleanExtra(EXTRA_LOCKED, false) == true) showBlackScreen()
+        when {
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> finish()
+            intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
+        }
     }
 
     override fun onDestroy() {
@@ -192,5 +200,8 @@ class MainActivity : Activity() {
         else listOf(0, 8, 16, 24).joinToString(".") { ((raw shr it) and 0xff).toString() }
     } catch (_: Exception) { "غير متاح" }
 
-    companion object { const val EXTRA_LOCKED = "mycyber.locked" }
+    companion object {
+        const val EXTRA_LOCKED = "mycyber.locked"
+        const val EXTRA_ACTIVE = "mycyber.active"
+    }
 }
