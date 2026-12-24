@@ -3,7 +3,7 @@ name: Build MY CYBER TV APK
 # Build the TV APK with the opt-in accessibility HOME command.
 on:
   push:
-    branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-hide-without-relaunch, feature/tv-home-accessibility-command, fix/tv-transparent-session-window]
+    branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-hide-without-relaunch, feature/tv-home-accessibility-command, fix/tv-transparent-session-window, fix/tv-session-screen-lock]
     paths:
       - 'android-tv/**'
       - '.github/workflows/tv-apk.yml'
