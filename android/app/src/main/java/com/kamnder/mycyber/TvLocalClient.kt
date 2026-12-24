@@ -51,7 +51,18 @@ object TvLocalClient {
             JSONObject().put("action", action).put("token", tv.token))
         if (!response.optBoolean("ok"))
             throw IllegalStateException(response.optString("error", "COMMAND_FAILED"))
-        return response.optString("state", "OK")
+
+        // Do not treat a TCP reply as proof that the requested screen state
+        // changed. The TV service must explicitly report its overlay state.
+        if (!response.has("overlayVisible"))
+            throw IllegalStateException("رد الشاشة لا يحتوي على حالة العرض؛ حدّث تطبيق MY CYBER TV.")
+        val visible = response.optBoolean("overlayVisible")
+        if (action == "SET_BLACK" && !visible)
+            throw IllegalStateException("وصل الأمر، لكن شاشة القفل لم تظهر على التلفزيون.")
+        if (action == "SET_ACTIVE" && visible)
+            throw IllegalStateException("وصل الأمر، لكن واجهة القفل ما زالت ظاهرة على التلفزيون.")
+        val state = response.optString("state", if (visible) "BLACK" else "ACTIVE")
+        return if (action == "GET_STATE") "$state • ${if (visible) "واجهة القفل ظاهرة" else "واجهة القفل مخفية"}" else state
     }
 
     fun save(context: Context, tv: LocalTv) {
