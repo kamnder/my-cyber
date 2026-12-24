@@ -22,7 +22,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> finish()
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> moveTaskToBack(true)
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         startLocalService()
         if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
             // Active-session command: this Activity must not leave the setup UI visible.
-            finish()
+            moveTaskToBack(true)
             return
         }
         if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> finish()
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> moveTaskToBack(true)
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
         }
     }
