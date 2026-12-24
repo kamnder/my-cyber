@@ -171,16 +171,14 @@ class LocalTvCommandService : Service() {
                 JSONObject().put("ok", true).put("state", "LOCKED_REQUESTED")
             }
             "SET_ACTIVE" -> {
-                // Reproduce the physical HOME button through Android Accessibility.
-                // Do not report success if the user has not enabled the service.
-                val sent = HomeActionAccessibilityService.requestHome()
-                if (!sent) {
-                    JSONObject().put("ok", false).put("error", "ACCESSIBILITY_SERVICE_DISABLED")
-                } else {
-                    prefs.edit().putString(KEY_SCREEN_STATE, "HOME_REQUESTED").apply()
-                    JSONObject().put("ok", true).put("state", "HOME_REQUESTED")
-                        .put("method", "ACCESSIBILITY_GLOBAL_ACTION_HOME")
-                }
+                // Do not invoke HOME: MY CYBER TV is itself the HOME launcher.
+                // Make the Activity window transparent while keeping this
+                // foreground command service and the HOME registration alive.
+                prefs.edit().putString(KEY_SCREEN_STATE, "TRANSPARENT_REQUESTED").apply()
+                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
+                showTransparentScreen()
+                JSONObject().put("ok", true).put("state", "TRANSPARENT_REQUESTED")
+                    .put("method", "TRANSLUCENT_ACTIVITY_WINDOW")
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
                 .put("state", prefs.getString(KEY_SCREEN_STATE, "SETUP"))
@@ -192,6 +190,14 @@ class LocalTvCommandService : Service() {
     private fun showLockedScreen() {
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_LOCKED, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        startActivity(intent)
+    }
+
+    private fun showTransparentScreen() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_ACTIVE, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
