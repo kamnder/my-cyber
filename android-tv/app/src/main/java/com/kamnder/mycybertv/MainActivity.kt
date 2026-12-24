@@ -22,7 +22,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> hideActivityWindow()
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> { /* HOME action is handled by accessibility service. */ }
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -176,6 +176,13 @@ class MainActivity : Activity() {
         overlayStatus.tag = "overlay_status"
         root.addView(overlayStatus)
         root.addView(Button(this).apply {
+            text = "تفعيل خدمة تنفيذ زر HOME"
+            setOnClickListener { openAccessibilitySettings() }
+        })
+        val homeStatus = line("", 16f)
+        homeStatus.tag = "home_accessibility_status"
+        root.addView(homeStatus)
+        root.addView(Button(this).apply {
             text = "تفعيل الظهور فوق التطبيقات الأخرى"
             setOnClickListener { openOverlaySettings() }
         })
@@ -199,6 +206,20 @@ class MainActivity : Activity() {
         status?.text = if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
             "صلاحية الظهور فوق التطبيقات: مفعّلة"
         else "صلاحية الظهور فوق التطبيقات: غير مفعّلة"
+        val homeStatus = findViewById<View>(android.R.id.content)?.let { root ->
+            fun search(view: View): TextView? {
+                if (view is TextView && view.tag == "home_accessibility_status") return view
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
+                return null
+            }
+            search(root)
+        }
+        homeStatus?.text = if (HomeActionAccessibilityService.isEnabled(this))
+            "خدمة HOME: مفعّلة" else "خدمة HOME: غير مفعّلة"
+    }
+
+    private fun openAccessibilitySettings() {
+        try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
     }
 
     private fun openOverlaySettings() {
