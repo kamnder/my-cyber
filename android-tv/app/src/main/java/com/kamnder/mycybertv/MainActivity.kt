@@ -22,7 +22,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> moveTaskToBack(true)
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> hideActivityWindow()
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -36,18 +36,18 @@ class MainActivity : Activity() {
             setTurnScreenOn(true)
         }
         startLocalService()
-        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
-            // Active-session command: this Activity must not leave the setup UI visible.
-            moveTaskToBack(true)
-            return
-        }
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
         val filter = IntentFilter().apply {
             addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
             addAction(LocalTvCommandService.ACTION_SHOW_BLACK)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
+
+        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
+            hideActivityWindow()
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
     }
 
     private fun startLocalService() {
@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> moveTaskToBack(true)
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> hideActivityWindow()
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
         }
     }
@@ -76,10 +76,30 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Keep this Activity registered as HOME, but make its Android window transparent
+     * and non-touchable so the TV input behind Android can remain visible.
+     * Do not finish the Activity or move the HOME task to the background.
+     */
+    private fun hideActivityWindow() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        val params = window.attributes
+        params.alpha = 0f
+        window.attributes = params
+    }
+
+    private fun restoreActivityWindow() {
+        val params = window.attributes
+        params.alpha = 1f
+        window.attributes = params
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+    }
+
+    /**
      * Show the actual approved lock-screen artwork shipped with the TV app.
      * Previously this method drew a plain dark layout and never loaded lock_screen.jpg.
      */
     private fun showBlackScreen() {
+        restoreActivityWindow()
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -129,6 +149,7 @@ class MainActivity : Activity() {
     }
 
     private fun showSetupScreen() {
+        restoreActivityWindow()
         val prefs = getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE)
         val paired = prefs.getString(LocalTvCommandService.KEY_TOKEN, null) != null
         val pin = prefs.getString(LocalTvCommandService.KEY_PIN, "------") ?: "------"
