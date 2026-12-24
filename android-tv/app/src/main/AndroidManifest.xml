@@ -35,6 +35,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".HomeActionAccessibilityService"
+            android:label="MY CYBER - تنفيذ زر HOME"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/home_accessibility_service" />
+        </service>
         <receiver
             android:name=".TvBootReceiver"
             android:enabled="true"
