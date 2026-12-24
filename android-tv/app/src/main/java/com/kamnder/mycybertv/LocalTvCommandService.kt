@@ -27,6 +27,8 @@ import java.io.PrintWriter
 import java.net.ServerSocket
 import java.security.SecureRandom
 import android.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -184,20 +186,64 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
-                mainHandler.post { showLockOverlay() }
-                sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
-                JSONObject().put("ok", true).put("state", "BLACK")
-                    .put("overlayPermission", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
+                val permission = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+                if (!permission) {
+                    JSONObject().put("ok", false).put("error", "OVERLAY_PERMISSION_REQUIRED")
+                        .put("overlayPermission", false).put("state", currentDisplayState())
+                } else if (!runDisplayAction { showLockOverlay() }) {
+                    JSONObject().put("ok", false).put("error", "DISPLAY_ACTION_TIMEOUT")
+                        .put("overlayPermission", true).put("state", currentDisplayState())
+                } else {
+                    val visible = lockOverlay?.isAttachedToWindow == true
+                    JSONObject().put("ok", visible)
+                        .put("state", currentDisplayState())
+                        .put("overlayVisible", visible)
+                        .put("overlayPermission", true)
+                        .put("error", if (visible) JSONObject.NULL else "OVERLAY_NOT_ATTACHED")
+                }
             }
             "SET_ACTIVE" -> {
-                mainHandler.post { hideLockOverlay() }
-                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
-                JSONObject().put("ok", true).put("state", "ACTIVE")
+                if (!runDisplayAction { hideLockOverlay() }) {
+                    JSONObject().put("ok", false).put("error", "DISPLAY_ACTION_TIMEOUT")
+                        .put("state", currentDisplayState())
+                } else {
+                    val hidden = lockOverlay == null || lockOverlay?.isAttachedToWindow != true
+                    JSONObject().put("ok", hidden)
+                        .put("state", currentDisplayState())
+                        .put("overlayVisible", !hidden)
+                        .put("error", if (hidden) JSONObject.NULL else "OVERLAY_STILL_ATTACHED")
+                }
             }
-            "GET_STATE" -> JSONObject().put("ok", true).put("paired", true).put("state", "READY")
+            "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
+                .put("state", currentDisplayState())
+                .put("overlayVisible", lockOverlay?.isAttachedToWindow == true)
+                .put("overlayPermission", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
             else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
         }
     }
+
+    /**
+     * Display changes are completed on Android's main thread before replying
+     * to the phone. This prevents a false "success" response while the
+     * WindowManager operation is still queued.
+     */
+    private fun runDisplayAction(action: () -> Unit): Boolean {
+        val completed = CountDownLatch(1)
+        if (!mainHandler.post {
+            try { action() }
+            catch (error: Exception) { Log.e(TAG, "Display action failed", error) }
+            finally { completed.countDown() }
+        }) return false
+        return try { completed.await(4, TimeUnit.SECONDS) }
+        catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun currentDisplayState(): String =
+        if (lockOverlay?.isAttachedToWindow == true) "BLACK" else "ACTIVE"
+
 
     /**
      * Lock UI is a system overlay owned by this foreground service.
