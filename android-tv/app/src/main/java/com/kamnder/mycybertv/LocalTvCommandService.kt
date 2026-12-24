@@ -165,20 +165,22 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
-                prefs.edit().putString(KEY_SCREEN_STATE, "LOCKED_REQUESTED").apply()
+                prefs.edit().putString(KEY_SCREEN_STATE, "LOCK_REQUESTED").apply()
                 sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
                 showLockedScreen()
-                JSONObject().put("ok", true).put("state", "LOCKED_REQUESTED")
+                val shown = awaitScreenState("LOCKED")
+                if (shown) JSONObject().put("ok", true).put("state", "LOCKED")
+                else JSONObject().put("ok", false).put("state", "LOCK_REQUESTED").put("error", "SCREEN_NOT_UPDATED")
             }
             "SET_ACTIVE" -> {
-                // Do not invoke HOME: MY CYBER TV is itself the HOME launcher.
-                // Make the Activity window transparent while keeping this
-                // foreground command service and the HOME registration alive.
-                prefs.edit().putString(KEY_SCREEN_STATE, "TRANSPARENT_REQUESTED").apply()
+                // Start the normal in-app TV launcher for the active session.
+                // No transparent window, HDMI operation, or system-wide lock is used.
+                prefs.edit().putString(KEY_SCREEN_STATE, "ACTIVE_REQUESTED").apply()
                 sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
-                showTransparentScreen()
-                JSONObject().put("ok", true).put("state", "TRANSPARENT_REQUESTED")
-                    .put("method", "TRANSLUCENT_ACTIVITY_WINDOW")
+                showActiveScreen()
+                val shown = awaitScreenState("ACTIVE")
+                if (shown) JSONObject().put("ok", true).put("state", "ACTIVE")
+                else JSONObject().put("ok", false).put("state", "ACTIVE_REQUESTED").put("error", "SCREEN_NOT_UPDATED")
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
                 .put("state", prefs.getString(KEY_SCREEN_STATE, "SETUP"))
@@ -195,12 +197,26 @@ class LocalTvCommandService : Service() {
         startActivity(intent)
     }
 
-    private fun showTransparentScreen() {
+    private fun showActiveScreen() {
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_ACTIVE, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
+    }
+
+    private fun awaitScreenState(expected: String): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 2500L
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_SCREEN_STATE, null) == expected) {
+                return true
+            }
+            try { Thread.sleep(50L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return false
     }
 
     private fun notification(): Notification {
