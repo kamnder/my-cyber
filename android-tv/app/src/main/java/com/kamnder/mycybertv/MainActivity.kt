@@ -46,11 +46,18 @@ class MainActivity : Activity() {
             hideLockScreenToPreviousContent()
             return
         }
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
+        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) {
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                startLocalService(ACTION_SERVICE_SHOW_BLACK)
+                window.decorView.post { moveTaskToBack(true) }
+            } else showSetupScreen()
+        } else showSetupScreen()
     }
 
-    private fun startLocalService() {
-        val serviceIntent = Intent(this, LocalTvCommandService::class.java)
+    private fun startLocalService(action: String? = null) {
+        val serviceIntent = Intent(this, LocalTvCommandService::class.java).apply {
+            if (action != null) this.action = action
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
         else startService(serviceIntent)
     }
@@ -75,7 +82,12 @@ class MainActivity : Activity() {
         setIntent(intent)
         when {
             intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> hideLockScreenToPreviousContent()
-            intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
+            intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> {
+                if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                    startLocalService(ACTION_SERVICE_SHOW_BLACK)
+                    window.decorView.post { moveTaskToBack(true) }
+                } else showSetupScreen()
+            }
         }
     }
 
@@ -168,9 +180,14 @@ class MainActivity : Activity() {
             }
             search(root)
         }
-        status?.text = if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
+        val allowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        status?.text = if (allowed)
             "صلاحية الظهور فوق التطبيقات: مفعّلة"
         else "صلاحية الظهور فوق التطبيقات: غير مفعّلة"
+        if (allowed && intent.getBooleanExtra(EXTRA_LOCKED, false)) {
+            startLocalService(ACTION_SERVICE_SHOW_BLACK)
+            window.decorView.post { moveTaskToBack(true) }
+        }
     }
 
     private fun openOverlaySettings() {
@@ -196,5 +213,6 @@ class MainActivity : Activity() {
     companion object {
         const val EXTRA_LOCKED = "mycyber.locked"
         const val EXTRA_ACTIVE = "mycyber.active"
+        const val ACTION_SERVICE_SHOW_BLACK = "com.kamnder.mycybertv.SERVICE_SHOW_BLACK"
     }
 }
