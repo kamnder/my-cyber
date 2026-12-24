@@ -78,14 +78,46 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val screen = ImageView(this).apply {
-            setBackgroundColor(android.graphics.Color.rgb(12, 16, 24))
-            setImageResource(R.drawable.lock_screen)
-            scaleType = ImageView.ScaleType.FIT_XY
-            contentDescription = "الوقت خلص - سلّم الدراعات وحاسب"
-            isFocusable = false
+
+        // Native MY CYBER lock screen: no poster/image asset.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 36, 48, 36)
+            setBackgroundColor(android.graphics.Color.rgb(8, 11, 17))
         }
-        setContentView(screen)
+        val logo = TextView(this).apply {
+            text = "🎮"
+            textSize = 76f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        val brand = TextView(this).apply {
+            text = "MY CYBER"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.rgb(35, 220, 125))
+            setPadding(0, 12, 0, 24)
+            letterSpacing = 0.12f
+        }
+        val message = TextView(this).apply {
+            text = "الوقت خلص، سلّم الدراعات وحاسب"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(12, 18, 12, 18)
+        }
+        root.addView(logo, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        root.addView(brand, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        root.addView(message, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        setContentView(root)
     }
 
     private fun showSetupScreen() {
