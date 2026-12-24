@@ -233,9 +233,10 @@ class LocalTvCommandService : Service() {
             LinearLayout.LayoutParams(-1, -2))
         root.addView(label("الوقت خلص، سلّم الدراعات وحاسب", 27f, android.graphics.Color.WHITE, 18),
             LinearLayout.LayoutParams(-1, -2))
+        @Suppress("DEPRECATION")
         val type = if (Build.VERSION.SDK_INT >= 26)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
