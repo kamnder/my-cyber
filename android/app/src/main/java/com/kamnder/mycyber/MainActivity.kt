@@ -364,10 +364,39 @@ class MainActivity : Activity() {
     }
     private fun startConfiguredSession(deviceName: String, minutes: Int?, rate: Long, playMode: String) {
         runCatching {
-            store.startSession(deviceName, minutes, rate, playMode); SessionTimerService.start(this@MainActivity)
+            store.startSession(deviceName, minutes, rate, playMode)
+            SessionTimerService.start(this@MainActivity)
             io.execute {
-                val result = runCatching { TvLocalClient.findByDeviceName(this@MainActivity, deviceName)?.let { TvLocalClient.command(it, "SET_ACTIVE") } }
-                runOnUiThread { toast(if (result.isSuccess && result.getOrNull() != null) "بدأت الجلسة وظهرت الشاشة." else "بدأت الجلسة محلياً؛ الشاشة اختيارية."); render() }
+                val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName)
+                if (tv == null) {
+                    runOnUiThread {
+                        toast("بدأت الجلسة، لكن لا توجد شاشة مقترنة بالعداد: $deviceName")
+                        render()
+                    }
+                    return@execute
+                }
+                var delivered = false
+                var lastError = "تعذر إرسال أمر بدء الجلسة."
+                for (attempt in 0..2) {
+                    if (delivered) break
+                    try {
+                        TvLocalClient.command(tv, "SET_ACTIVE")
+                        delivered = true
+                    } catch (error: Exception) {
+                        lastError = error.message ?: error.javaClass.simpleName
+                        val networkFailure = error is java.net.SocketException ||
+                            error is java.net.SocketTimeoutException ||
+                            error is java.net.ConnectException
+                        if (!networkFailure || attempt == 2) break
+                        try { Thread.sleep(1000L * (attempt + 1)) }
+                        catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+                    }
+                }
+                runOnUiThread {
+                    if (delivered) toast("بدأت الجلسة ونفّذت الشاشة أمر الفتح.")
+                    else toast("بدأت الجلسة، لكن الشاشة لم تنفّذ الأمر: $lastError")
+                    render()
+                }
             }
         }.onFailure { toast(it.message ?: "تعذر بدء الجلسة.") }
     }
@@ -693,7 +722,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         dialog.dismiss()
                         result.onSuccess {
-                            toast("تم ربط الشاشة بالعداد $n. تشغيل الجلسة لا يحتاج هذا الربط."); render()
+                            toast("تم ربط الشاشة بالعداد $n. أوامر بدء وإنهاء الجلسة ستُرسل لهذه الشاشة."); render()
                         }.onFailure { toast(it.message ?: "فشل الاقتران.") }
                     }
                 }
