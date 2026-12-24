@@ -72,7 +72,9 @@ object TvLocalClient {
     private fun request(host: String, port: Int, payload: JSONObject): JSONObject {
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), 4000)
-            socket.soTimeout = 5000
+            // Session commands can take several seconds while the TV switches activities and restores its overlay.
+            // Keep the TCP response window longer than the TV-side UI transition budget.
+            socket.soTimeout = 20000
             val writer = PrintWriter(socket.getOutputStream(), true)
             val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
             writer.println(payload.toString())
