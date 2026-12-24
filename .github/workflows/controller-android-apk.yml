@@ -2,7 +2,7 @@ name: Build MY CYBER Phone APK
 
 on:
   push:
-    branches: [feature/local-tv-control, feature/local-first-phone]
+    branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-session-screen-lock]
     paths:
       - 'android/**'
       - 'src/components/OperationsPanel.tsx'
