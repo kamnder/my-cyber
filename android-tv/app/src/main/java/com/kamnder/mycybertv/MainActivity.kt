@@ -25,7 +25,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> showTransparentPassThrough()
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> showActiveHomeScreen()
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -46,11 +46,13 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
 
-        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
-            showTransparentPassThrough()
-            return
+        when {
+            intent.getBooleanExtra(EXTRA_ACTIVE, false) -> showActiveHomeScreen()
+            intent.getBooleanExtra(EXTRA_LOCKED, false) -> showBlackScreen()
+            getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE)
+                .getString(LocalTvCommandService.KEY_TOKEN, null) != null -> showBlackScreen()
+            else -> showSetupScreen()
         }
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
     }
 
     private fun startLocalService() {
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> showTransparentPassThrough()
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> showActiveHomeScreen()
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
         }
     }
@@ -79,26 +81,136 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Keep the HOME Activity and command service alive while making only its
-     * Activity window transparent. This tests whether the TV compositor can
-     * reveal the HDMI/video layer behind the app; it does not switch inputs.
+     * Active-session home screen for the TV itself. This is an ordinary app
+     * launcher surface: it does not use HDMI transparency, change TV inputs,
+     * or request system-wide kiosk/device-owner privileges.
      */
-    private fun showTransparentPassThrough() {
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        val params = window.attributes
-        params.dimAmount = 0f
-        window.attributes = params
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+    private fun showActiveHomeScreen() {
+        window.setBackgroundDrawable(ColorDrawable(Color.rgb(8, 11, 17)))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         )
-        setContentView(FrameLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-        })
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 24, 28, 20)
+            setBackgroundColor(Color.rgb(8, 11, 17))
+        }
+        val heading = TextView(this).apply {
+            text = "🎮  MY CYBER"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(35, 220, 125))
+            letterSpacing = 0.08f
+        }
+        val subtitle = TextView(this).apply {
+            text = "الجلسة نشطة • اختر التطبيق"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(0, 8, 0, 18)
+        }
+        root.addView(heading, LinearLayout.LayoutParams(-1, -2))
+        root.addView(subtitle, LinearLayout.LayoutParams(-1, -2))
+
+        val apps = loadTvApps()
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = (resources.displayMetrics.widthPixels / (resources.displayMetrics.density * 170f))
+                .toInt().coerceIn(3, 6)
+            useDefaultMargins = false
+            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
+        }
+        apps.forEach { app ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(12, 12, 12, 12)
+                setBackgroundColor(Color.rgb(24, 31, 43))
+                isFocusable = true
+                isClickable = true
+                val icon = ImageView(this@MainActivity).apply {
+                    setImageDrawable(app.icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                addView(icon, LinearLayout.LayoutParams(68, 68))
+                val title = TextView(this@MainActivity).apply {
+                    text = app.title
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 8, 0, 0)
+                }
+                addView(title, LinearLayout.LayoutParams(-1, -2))
+                setOnClickListener {
+                    runCatching { startActivity(app.launchIntent) }
+                        .onFailure { android.widget.Toast.makeText(this@MainActivity, "تعذر فتح ${app.title}", android.widget.Toast.LENGTH_SHORT).show() }
+                }
+            }
+            val params = android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+            ).apply {
+                width = 0
+                height = 142
+                setMargins(8, 8, 8, 8)
+            }
+            grid.addView(tile, params)
+        }
+        if (apps.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "لا توجد تطبيقات تلفزيون متاحة للعرض."
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setTextColor(Color.LTGRAY)
+            }
+            root.addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            val scroll = android.widget.ScrollView(this).apply {
+                isFillViewport = true
+                addView(grid)
+            }
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        setContentView(root)
+        root.post { setScreenState("ACTIVE") }
+    }
+
+    private data class TvLaunchableApp(
+        val title: String,
+        val icon: android.graphics.drawable.Drawable,
+        val launchIntent: Intent
+    )
+
+    private fun loadTvApps(): List<TvLaunchableApp> {
+        val found = linkedMapOf<String, TvLaunchableApp>()
+        val categories = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+        for (category in categories) {
+            val query = Intent(Intent.ACTION_MAIN).addCategory(category)
+            val matches = packageManager.queryIntentActivities(query, 0)
+            for (match in matches) {
+                val info = match.activityInfo ?: continue
+                if (info.packageName == packageName || found.containsKey(info.packageName)) continue
+                val launch = Intent(Intent.ACTION_MAIN).addCategory(category).apply {
+                    component = android.content.ComponentName(info.packageName, info.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                found[info.packageName] = TvLaunchableApp(
+                    match.loadLabel(packageManager)?.toString() ?: info.packageName,
+                    match.loadIcon(packageManager),
+                    launch
+                )
+            }
+        }
+        return found.values.sortedBy { it.title.lowercase(java.util.Locale.getDefault()) }
+    }
+
+    private fun setScreenState(state: String) {
+        getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE).edit()
+            .putString(LocalTvCommandService.KEY_SCREEN_STATE, state).apply()
     }
 
     private fun restoreActivityWindow() {
@@ -158,6 +270,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         setContentView(root)
+        setScreenState("LOCKED")
     }
 
     private fun showSetupScreen() {
@@ -204,6 +317,7 @@ class MainActivity : Activity() {
             setOnClickListener { finish() }
         })
         setContentView(root)
+        setScreenState("SETUP")
     }
 
     private fun refreshOverlayStatus() {
