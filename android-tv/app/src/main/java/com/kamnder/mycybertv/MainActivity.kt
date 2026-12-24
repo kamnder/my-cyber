@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.graphics.drawable.ColorDrawable
 import android.provider.Settings
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -14,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -21,10 +23,10 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> hideLockScreenToPreviousContent()
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> showTransparentHomeSurface()
                 LocalTvCommandService.ACTION_SHOW_BLACK -> {
                     startLocalService(ACTION_SERVICE_SHOW_BLACK)
-                    window.decorView.post { moveTaskToBack(true) }
+                    showTransparentHomeSurface()
                 }
             }
         }
@@ -46,13 +48,13 @@ class MainActivity : Activity() {
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
 
         if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
-            hideLockScreenToPreviousContent()
+            showTransparentHomeSurface()
             return
         }
         if (intent.getBooleanExtra(EXTRA_LOCKED, false)) {
             if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
                 startLocalService(ACTION_SERVICE_SHOW_BLACK)
-                window.decorView.post { moveTaskToBack(true) }
+                showTransparentHomeSurface()
             } else showSetupScreen()
         } else showSetupScreen()
     }
@@ -66,13 +68,26 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Do not finish a HOME activity: Android immediately starts the HOME app
-     * again, which caused the lock screen to flash back. Move its task behind
-     * the currently displayed TV/content task instead.
+     * MY CYBER TV is registered as the HOME app. Moving a HOME task to the
+     * back can cause Android TV firmware to relaunch it immediately, making
+     * the setup screen flash back. Keep HOME alive but make its Activity
+     * surface transparent; the foreground service owns the visible lock/frame
+     * overlays and the TCP listener remains independent of this Activity.
      */
-    private fun hideLockScreenToPreviousContent() {
+    private fun showTransparentHomeSurface() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        moveTaskToBack(true)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            isClickable = false
+            isFocusable = false
+        })
     }
 
     override fun onResume() {
@@ -84,11 +99,11 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> hideLockScreenToPreviousContent()
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> showTransparentHomeSurface()
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> {
                 if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
                     startLocalService(ACTION_SERVICE_SHOW_BLACK)
-                    window.decorView.post { moveTaskToBack(true) }
+                    showTransparentHomeSurface()
                 } else showSetupScreen()
             }
         }
@@ -189,7 +204,7 @@ class MainActivity : Activity() {
         else "صلاحية الظهور فوق التطبيقات: غير مفعّلة"
         if (allowed && intent.getBooleanExtra(EXTRA_LOCKED, false)) {
             startLocalService(ACTION_SERVICE_SHOW_BLACK)
-            window.decorView.post { moveTaskToBack(true) }
+            showTransparentHomeSurface()
         }
     }
 
