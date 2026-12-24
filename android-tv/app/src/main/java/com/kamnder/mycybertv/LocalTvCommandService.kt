@@ -250,7 +250,10 @@ class LocalTvCommandService : Service() {
      * Removing it never stops the local command listener.
      */
     private fun showLockOverlay() {
-        if (lockOverlay != null) return
+        // A stale detached View must not block a fresh overlay after the TV app
+        // or window manager recreates the display surface.
+        if (lockOverlay?.isAttachedToWindow == true) return
+        if (lockOverlay != null) lockOverlay = null
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             Log.w(TAG, "Overlay permission is missing")
             return
@@ -303,10 +306,20 @@ class LocalTvCommandService : Service() {
 
     private fun hideLockOverlay() {
         val view = lockOverlay ?: return
-        try { windowManager.removeView(view) }
-        catch (error: Exception) { Log.w(TAG, "Could not remove lock overlay", error) }
-        lockOverlay = null
-        Log.i(TAG, "Lock overlay removed; listener remains active")
+        try {
+            if (view.isAttachedToWindow) windowManager.removeView(view)
+            // Clear the reference only after WindowManager confirms removal.
+            if (!view.isAttachedToWindow) {
+                lockOverlay = null
+                Log.i(TAG, "Lock overlay removed; listener remains active")
+            } else {
+                Log.e(TAG, "Lock overlay is still attached after removeView")
+            }
+        } catch (error: Exception) {
+            // Keep the reference so GET_STATE and the next command report the
+            // real failure instead of claiming that the screen was unlocked.
+            Log.e(TAG, "Could not remove lock overlay", error)
+        }
     }
 
     private fun notification(): Notification {
