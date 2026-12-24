@@ -170,11 +170,11 @@ class LocalTvCommandService : Service() {
                 JSONObject().put("ok", true).put("state", "BLACK")
             }
             "SET_ACTIVE" -> {
-                // Do not rely only on a dynamically registered Activity receiver:
-                // the setup Activity may have been recreated or its receiver detached.
-                // Route the command through an explicit Activity intent so both the
-                // foreground setup screen and a stopped screen Activity are dismissed.
-                hideSetupScreen()
+                // The setup Activity is already visible when the phone starts a session.
+                // Notify that existing Activity and send its task to the background.
+                // Do not launch/relaunch MainActivity from the service: doing so can
+                // briefly bring the MY CYBER UI over the HDMI source again.
+                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
                 JSONObject().put("ok", true).put("state", "ACTIVE")
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true).put("state", "READY")
@@ -182,13 +182,6 @@ class LocalTvCommandService : Service() {
         }
     }
 
-    private fun hideSetupScreen() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_ACTIVE, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        startActivity(intent)
-    }
 
     private fun showLockedScreen() {
         val intent = Intent(this, MainActivity::class.java).apply {
