@@ -302,9 +302,10 @@ class LocalTvCommandService : Service() {
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 ).apply { topMargin = dp(28) })
 
+                @Suppress("DEPRECATION")
+                val legacyOverlayType = WindowManager.LayoutParams.TYPE_PHONE
                 val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else legacyOverlayType
 
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -337,22 +338,25 @@ class LocalTvCommandService : Service() {
     }
 
     private fun removeActiveOverlay() {
-        val latch = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
-            try {
-                val old = activeOverlay
-                if (old != null) {
-                    runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(old) }
-                    activeOverlay = null
-                }
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString(KEY_OVERLAY_STATE, "HIDDEN").apply()
-            } finally {
-                latch.countDown()
+        val remove = {
+            val old = activeOverlay
+            if (old != null) {
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(old) }
+                activeOverlay = null
             }
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_OVERLAY_STATE, "HIDDEN").apply()
         }
-        try { latch.await(2, TimeUnit.SECONDS) }
-        catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            remove()
+        } else {
+            val latch = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).post {
+                try { remove() } finally { latch.countDown() }
+            }
+            try { latch.await(2, TimeUnit.SECONDS) }
+            catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
     }
 
     private fun dp(value: Int): Int =
