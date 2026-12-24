@@ -3,7 +3,7 @@ name: Build MY CYBER TV APK
 # Build the TV APK for the HOME-preserving activity-window hide fix.
 on:
   push:
-    branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-hide-without-relaunch]
+    branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-hide-without-relaunch, feature/tv-home-accessibility-command]
     paths:
       - 'android-tv/**'
       - '.github/workflows/tv-apk.yml'
