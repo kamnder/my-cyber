@@ -170,25 +170,16 @@ class LocalTvCommandService : Service() {
                 JSONObject().put("ok", true).put("state", "BLACK")
             }
             "SET_ACTIVE" -> {
-                // Do not rely only on a dynamically registered Activity receiver:
-                // the setup Activity may have been recreated or its receiver detached.
-                // Route the command through an explicit Activity intent so both the
-                // foreground setup screen and a stopped screen Activity are dismissed.
+                // The TV app is configured as the HOME launcher. If its lock/setup
+                // Activity is visible, let its receiver finish it and return to HOME.
+                // Never start MainActivity here: launching then immediately finishing
+                // it causes a visible flash on Android TV.
                 sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
-                hideSetupScreen()
                 JSONObject().put("ok", true).put("state", "ACTIVE")
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true).put("state", "READY")
             else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
         }
-    }
-
-    private fun hideSetupScreen() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_ACTIVE, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        startActivity(intent)
     }
 
     private fun showLockedScreen() {
