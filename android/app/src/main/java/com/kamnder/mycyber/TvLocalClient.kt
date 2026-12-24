@@ -54,16 +54,14 @@ object TvLocalClient {
 
         // Do not treat a TCP reply as proof that the requested screen state
         // changed. The TV service must explicitly report its overlay state.
-        if (!response.has("overlayVisible"))
-            throw IllegalStateException("رد الشاشة لا يحتوي على حالة العرض؛ حدّث تطبيق MY CYBER TV.")
+        if (!response.has("overlayVisible") || !response.has("activeFrameVisible"))
+            throw IllegalStateException("رد الشاشة لا يحتوي على حالة القفل والإطار؛ حدّث تطبيق MY CYBER TV.")
         val visible = response.optBoolean("overlayVisible")
         val frameVisible = response.optBoolean("activeFrameVisible")
         if (action == "SET_BLACK" && (!visible || frameVisible))
             throw IllegalStateException("وصل الأمر، لكن التلفزيون لم يؤكد ظهور القفل واختفاء إطار الجلسة.")
         if (action == "SET_ACTIVE" && (visible || !frameVisible))
             throw IllegalStateException("وصل الأمر، لكن التلفزيون لم يؤكد اختفاء القفل وظهور الإطار الشفاف.")
-        if (action == "GET_STATE" && !response.has("activeFrameVisible"))
-            throw IllegalStateException("رد الشاشة لا يحتوي على حالة إطار الجلسة؛ حدّث تطبيق MY CYBER TV.")
         val state = response.optString("state", if (visible) "BLACK" else if (frameVisible) "ACTIVE_FRAME" else "NO_DISPLAY_LAYER")
         return if (action == "GET_STATE") "$state • ${when { visible -> "واجهة القفل ظاهرة"; frameVisible -> "إطار الجلسة ظاهر"; else -> "لا توجد طبقة عرض مؤكدة" }}" else state
     }
