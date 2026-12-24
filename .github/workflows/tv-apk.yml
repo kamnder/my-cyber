@@ -1,6 +1,6 @@
 name: Build MY CYBER TV APK
 
-# Rebuild after repairing the lock-screen image asset.
+# Build the TV APK for the HOME-preserving activity-window hide fix.
 on:
   push:
     branches: [feature/local-tv-control, feature/local-first-phone, fix/tv-hide-without-relaunch]
