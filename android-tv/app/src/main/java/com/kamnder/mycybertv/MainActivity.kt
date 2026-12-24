@@ -22,7 +22,10 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 LocalTvCommandService.ACTION_SHOW_ACTIVE -> hideLockScreenToPreviousContent()
-                LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
+                LocalTvCommandService.ACTION_SHOW_BLACK -> {
+                    startLocalService(ACTION_SERVICE_SHOW_BLACK)
+                    window.decorView.post { moveTaskToBack(true) }
+                }
             }
         }
     }
