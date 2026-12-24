@@ -57,12 +57,15 @@ object TvLocalClient {
         if (!response.has("overlayVisible"))
             throw IllegalStateException("رد الشاشة لا يحتوي على حالة العرض؛ حدّث تطبيق MY CYBER TV.")
         val visible = response.optBoolean("overlayVisible")
-        if (action == "SET_BLACK" && !visible)
-            throw IllegalStateException("وصل الأمر، لكن شاشة القفل لم تظهر على التلفزيون.")
-        if (action == "SET_ACTIVE" && visible)
-            throw IllegalStateException("وصل الأمر، لكن واجهة القفل ما زالت ظاهرة على التلفزيون.")
-        val state = response.optString("state", if (visible) "BLACK" else "ACTIVE")
-        return if (action == "GET_STATE") "$state • ${if (visible) "واجهة القفل ظاهرة" else "واجهة القفل مخفية"}" else state
+        val frameVisible = response.optBoolean("activeFrameVisible")
+        if (action == "SET_BLACK" && (!visible || frameVisible))
+            throw IllegalStateException("وصل الأمر، لكن التلفزيون لم يؤكد ظهور القفل واختفاء إطار الجلسة.")
+        if (action == "SET_ACTIVE" && (visible || !frameVisible))
+            throw IllegalStateException("وصل الأمر، لكن التلفزيون لم يؤكد اختفاء القفل وظهور الإطار الشفاف.")
+        if (action == "GET_STATE" && !response.has("activeFrameVisible"))
+            throw IllegalStateException("رد الشاشة لا يحتوي على حالة إطار الجلسة؛ حدّث تطبيق MY CYBER TV.")
+        val state = response.optString("state", if (visible) "BLACK" else if (frameVisible) "ACTIVE_FRAME" else "NO_DISPLAY_LAYER")
+        return if (action == "GET_STATE") "$state • ${when { visible -> "واجهة القفل ظاهرة"; frameVisible -> "إطار الجلسة ظاهر"; else -> "لا توجد طبقة عرض مؤكدة" }}" else state
     }
 
     fun save(context: Context, tv: LocalTv) {
