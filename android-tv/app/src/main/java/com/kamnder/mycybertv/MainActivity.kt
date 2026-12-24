@@ -31,7 +31,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        startService(Intent(this, LocalTvCommandService::class.java))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        startLocalService()
         if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
         val filter = IntentFilter().apply {
             addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
@@ -39,6 +43,12 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
+    }
+
+    private fun startLocalService() {
+        val serviceIntent = Intent(this, LocalTvCommandService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+        else startService(serviceIntent)
     }
 
     override fun onResume() {
@@ -57,52 +67,25 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /**
+     * Show the actual approved lock-screen artwork shipped with the TV app.
+     * Previously this method drew a plain dark layout and never loaded lock_screen.jpg.
+     */
     private fun showBlackScreen() {
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
-        val background = android.graphics.Color.rgb(12, 16, 24)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 32, 48, 32)
-            setBackgroundColor(background)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val screen = ImageView(this).apply {
+            setBackgroundColor(android.graphics.Color.rgb(12, 16, 24))
+            setImageResource(R.drawable.lock_screen)
+            scaleType = ImageView.ScaleType.FIT_XY
+            contentDescription = "الوقت خلص - سلّم الدراعات وحاسب"
+            isFocusable = false
         }
-        val brand = TextView(this).apply {
-            text = "تعالا العب GAME"
-            textSize = 38f
-            gravity = Gravity.CENTER
-            letterSpacing = 0.04f
-            setPadding(0, 0, 0, 18)
-            setTextColor(android.graphics.Color.rgb(0, 220, 190))
-        }
-        val controller = TextView(this).apply {
-            text = "🎮"
-            textSize = 64f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 18)
-        }
-        val headline = TextView(this).apply {
-            text = "الوقت خلص"
-            textSize = 58f
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 16)
-            setTextColor(android.graphics.Color.WHITE)
-        }
-        val message = TextView(this).apply {
-            text = "سلّم الدراعات وحاسب"
-            textSize = 44f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 18)
-            setTextColor(android.graphics.Color.rgb(255, 190, 70))
-        }
-        root.addView(brand)
-        root.addView(controller)
-        root.addView(headline)
-        root.addView(message)
-        setContentView(root)
+        setContentView(screen)
     }
 
     private fun showSetupScreen() {
