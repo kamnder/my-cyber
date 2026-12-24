@@ -153,9 +153,14 @@ class LocalTvCommandService : Service() {
             }
             val tokenBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
             val token = Base64.encodeToString(tokenBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            prefs.edit().putString(KEY_TOKEN, token).remove(KEY_PIN)
-                .remove(KEY_FAILED_ATTEMPTS).remove(KEY_LOCKED_UNTIL).apply()
-            return JSONObject().put("ok", true).put("paired", true).put("token", token).put("port", PORT)
+            prefs.edit().putString(KEY_TOKEN, token).putString(KEY_SCREEN_STATE, "LOCK_REQUESTED")
+                .remove(KEY_PIN).remove(KEY_FAILED_ATTEMPTS).remove(KEY_LOCKED_UNTIL).apply()
+            sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
+            showLockedScreen()
+            val lockReady = awaitScreenState("LOCKED")
+            return JSONObject().put("ok", true).put("paired", true).put("token", token)
+                .put("port", PORT).put("screenReady", lockReady)
+                .put("state", if (lockReady) "LOCKED" else "LOCK_REQUESTED")
         }
 
         val saved = prefs.getString(KEY_TOKEN, null)
