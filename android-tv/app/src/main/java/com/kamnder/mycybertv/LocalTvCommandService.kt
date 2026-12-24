@@ -10,6 +10,19 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.net.wifi.WifiManager
 import android.util.Log
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.net.InetSocketAddress
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -27,6 +40,7 @@ class LocalTvCommandService : Service() {
     private val listenerRunning = AtomicBoolean(false)
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var activeOverlay: View? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -44,6 +58,7 @@ class LocalTvCommandService : Service() {
     override fun onDestroy() {
         try { server?.close() } catch (_: Exception) { }
         try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) { }
+        removeActiveOverlay()
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) { }
         worker.shutdownNow()
         super.onDestroy()
@@ -155,6 +170,7 @@ class LocalTvCommandService : Service() {
             val token = Base64.encodeToString(tokenBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
             prefs.edit().putString(KEY_TOKEN, token).putString(KEY_SCREEN_STATE, "LOCK_REQUESTED")
                 .remove(KEY_PIN).remove(KEY_FAILED_ATTEMPTS).remove(KEY_LOCKED_UNTIL).apply()
+            removeActiveOverlay()
             sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
             showLockedScreen()
             val lockReady = awaitScreenState("LOCKED")
@@ -171,6 +187,7 @@ class LocalTvCommandService : Service() {
         return when (action) {
             "SET_BLACK" -> {
                 prefs.edit().putString(KEY_SCREEN_STATE, "LOCK_REQUESTED").apply()
+                removeActiveOverlay()
                 sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
                 showLockedScreen()
                 val shown = awaitScreenState("LOCKED")
@@ -194,8 +211,18 @@ class LocalTvCommandService : Service() {
                 } else {
                     val settingsState = awaitSettingsAppLaunch()
                     if (settingsState == "OPENED") {
-                        JSONObject().put("ok", true).put("state", "ACTIVE")
-                            .put("settingsApp", "OPENED")
+                        val overlayShown = showActiveOverlay()
+                        if (overlayShown) {
+                            prefs.edit().putString(KEY_OVERLAY_STATE, "VISIBLE").apply()
+                            JSONObject().put("ok", true).put("state", "ACTIVE")
+                                .put("settingsApp", "OPENED").put("overlay", "VISIBLE")
+                        } else {
+                            val overlayState = prefs.getString(KEY_OVERLAY_STATE, "FAILED")
+                            JSONObject().put("ok", false).put("state", "ACTIVE")
+                                .put("settingsApp", "OPENED").put("overlay", overlayState)
+                                .put("error", if (overlayState == "PERMISSION_REQUIRED")
+                                    "OVERLAY_PERMISSION_REQUIRED" else "ACTIVE_OVERLAY_FAILED")
+                        }
                     } else {
                         JSONObject().put("ok", false).put("state", "ACTIVE")
                             .put("settingsApp", settingsState)
@@ -226,6 +253,110 @@ class LocalTvCommandService : Service() {
         }
         startActivity(intent)
     }
+
+    /**
+     * Draw a passive transparent frame above the TV Settings/HD app.
+     * It does not take focus or consume remote/touch input, so the app below
+     * remains usable while the MY CYBER session indicator stays visible.
+     */
+    private fun showActiveOverlay(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_OVERLAY_STATE, "PERMISSION_REQUIRED").apply()
+            return false
+        }
+
+        val latch = CountDownLatch(1)
+        var shown = false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+                activeOverlay?.let { old -> runCatching { manager.removeView(old) } }
+                val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+                val border = View(this).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(3), Color.rgb(21, 148, 71))
+                        cornerRadius = dp(18).toFloat()
+                    }
+                }
+                root.addView(border, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) })
+
+                val label = TextView(this).apply {
+                    text = "🎮 MY CYBER  •  الجلسة نشطة"
+                    textSize = 16f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                    background = GradientDrawable().apply {
+                        setColor(0xCC08110B.toInt())
+                        cornerRadius = dp(12).toFloat()
+                    }
+                }
+                root.addView(label, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply { topMargin = dp(28) })
+
+                val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    overlayType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply { gravity = Gravity.TOP or Gravity.START }
+
+                manager.addView(root, params)
+                activeOverlay = root
+                shown = true
+                Log.i(TAG, "Passive MY CYBER active-session overlay is visible")
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not show active-session overlay", error)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(KEY_OVERLAY_STATE, "FAILED").apply()
+            } finally {
+                latch.countDown()
+            }
+        }
+        return try { latch.await(3, TimeUnit.SECONDS) && shown }
+        catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun removeActiveOverlay() {
+        val latch = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val old = activeOverlay
+                if (old != null) {
+                    runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(old) }
+                    activeOverlay = null
+                }
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(KEY_OVERLAY_STATE, "HIDDEN").apply()
+            } finally {
+                latch.countDown()
+            }
+        }
+        try { latch.await(2, TimeUnit.SECONDS) }
+        catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun awaitScreenState(expected: String): Boolean {
         val deadline = android.os.SystemClock.elapsedRealtime() + 2500L
@@ -288,6 +419,7 @@ class LocalTvCommandService : Service() {
         const val KEY_TOKEN = "pairing_token"
         const val KEY_SCREEN_STATE = "screen_state"
         const val KEY_SETTINGS_APP_STATE = "settings_app_state"
+        const val KEY_OVERLAY_STATE = "active_overlay_state"
         private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"
