@@ -94,7 +94,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(16), dp(18), dp(16), dp(12))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         header.addView(label("MY CYBER", 25, white, true))
@@ -103,7 +103,7 @@ class MainActivity : Activity() {
         status = label("●  النظام جاهز • اتصال محلي", 12, accent)
         header.addView(status)
         root.addView(header)
-        employeeStrip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(4)) }
+        employeeStrip = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(2)) }
         root.addView(employeeStrip)
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -233,7 +233,7 @@ class MainActivity : Activity() {
         val devices = parse(store.devicesJson())
         val activeByDevice = store.activeSessions().associateBy { it.deviceName }
         val grid = GridLayout(this).apply {
-            columnCount = 3
+            columnCount = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density >= 600f) 3 else 2
             useDefaultMargins = false
             alignmentMode = GridLayout.ALIGN_BOUNDS
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -246,37 +246,37 @@ class MainActivity : Activity() {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(5), dp(5), dp(5), dp(4))
-                background = shape(if (session == null) Color.rgb(25, 48, 58) else Color.rgb(34, 48, 77), 11)
+                setPadding(dp(9), dp(8), dp(9), dp(8))
+                background = shape(if (session == null) Color.rgb(25, 48, 58) else Color.rgb(34, 48, 77), 17)
                 elevation = dp(2).toFloat()
                 isClickable = true
                 isFocusable = true
             }
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            head.addView(GlowIconView(this, "device"), LinearLayout.LayoutParams(dp(20), dp(20)))
-            head.addView(label(name, 11, white, true).apply { gravity = Gravity.CENTER })
+            head.addView(GlowIconView(this, "device"), LinearLayout.LayoutParams(dp(24), dp(24)))
+            head.addView(label(name, 13, white, true).apply { gravity = Gravity.CENTER })
             tile.addView(head)
             val gauge = SessionGaugeView(this).apply { showSession(name, session?.startedAt, session?.endsAt) }
-            tile.addView(gauge, LinearLayout.LayoutParams(-1, dp(82)))
+            tile.addView(gauge, LinearLayout.LayoutParams(-1, dp(100)))
             tile.addView(label(if (session == null) "متاح" else if (session.endsAt == null) "OPEN" else "نشط",
-                10, if (session == null) accent else orange, true).apply { gravity = Gravity.CENTER })
+                12, if (session == null) accent else orange, true).apply { gravity = Gravity.CENTER })
             tile.setOnClickListener { editLocalDeviceDialog(name, type) }
             val counterColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            counterColumn.addView(tile, LinearLayout.LayoutParams(-1, dp(116)))
+            counterColumn.addView(tile, LinearLayout.LayoutParams(-1, dp(154)))
             counterColumn.addView(button(if (session == null) "بدء الجلسة" else "إدارة الجلسة", if (session == null) Color.rgb(24, 164, 92) else blue) {
                 showCounterDialog(name, type)
-            }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(3) })
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6) })
             val params = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f))
-                .apply { width = 0; height = dp(160); setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                .apply { width = 0; height = dp(214); setMargins(dp(6), dp(6), dp(6), dp(6)) }
             grid.addView(counterColumn, params)
         }
         if (devices.length() == 0) card { addView(label("لا توجد عدادات بعد. أضف أول عداد للبدء.", 14, muted)) }
         else content.addView(grid, LinearLayout.LayoutParams(-1, -2))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         actions.addView(button("＋ عداد", violet) { addLocalDeviceDialog() },
-            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+            LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
         actions.addView(button("ربط شاشة", blue) { pairingDialog() },
-            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(4) })
+            LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
         content.addView(actions)
         content.addView(label("اضغط على أي مربع لفتح إعدادات العداد أو التحكم في جلسته.", 11, muted))
     }
