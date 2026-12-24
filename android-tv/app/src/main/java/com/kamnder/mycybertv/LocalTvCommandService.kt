@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.net.wifi.WifiManager
 import android.util.Log
@@ -18,6 +20,16 @@ import java.io.PrintWriter
 import java.net.ServerSocket
 import java.security.SecureRandom
 import android.util.Base64
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,6 +39,8 @@ class LocalTvCommandService : Service() {
     private val listenerRunning = AtomicBoolean(false)
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var sessionFrameView: FrameLayout? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +56,7 @@ class LocalTvCommandService : Service() {
     }
 
     override fun onDestroy() {
+        removeSessionFrame()
         try { server?.close() } catch (_: Exception) { }
         try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) { }
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) { }
@@ -165,15 +180,18 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                removeSessionFrame()
                 sendBroadcast(Intent(ACTION_SHOW_BLACK).setPackage(packageName))
                 showLockedScreen()
                 JSONObject().put("ok", true).put("state", "BLACK")
             }
             "SET_ACTIVE" -> {
-                // Do not rely only on a dynamically registered Activity receiver:
-                // the setup Activity may have been recreated or its receiver detached.
-                // Route the command through an explicit Activity intent so both the
-                // foreground setup screen and a stopped screen Activity are dismissed.
+                // Draw the transparent session frame first. If Android overlay
+                // permission is missing, report a real failure instead of a fake success.
+                if (!showSessionFrame()) {
+                    return JSONObject().put("ok", false).put("error", "OVERLAY_PERMISSION_REQUIRED")
+                }
+                // Preserve the known-good activity dismissal and local command flow.
                 sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
                 hideSetupScreen()
                 JSONObject().put("ok", true).put("state", "ACTIVE")
@@ -182,6 +200,102 @@ class LocalTvCommandService : Service() {
             else -> JSONObject().put("ok", false).put("error", "UNKNOWN_ACTION")
         }
     }
+
+
+    /**
+     * Adds a transparent, non-interactive rectangular frame over the Android TV
+     * surface for the duration of a session. It does not change HDMI input or
+     * draw over an external HDMI signal.
+     */
+    private fun showSessionFrame(): Boolean = onMainThread {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Log.e(TAG, "Cannot show session frame: overlay permission is not granted")
+            return@onMainThread false
+        }
+        if (sessionFrameView != null) return@onMainThread true
+
+        try {
+            val frame = FrameLayout(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val border = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(2), Color.argb(220, 21, 148, 71))
+                    cornerRadius = dp(2).toFloat()
+                }
+                isClickable = false
+                isFocusable = false
+            }
+            frame.addView(border, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ).apply {
+                setMargins(dp(12), dp(12), dp(12), dp(12))
+            })
+
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                title = "MY CYBER TV session frame"
+            }
+            val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+            manager.addView(frame, params)
+            sessionFrameView = frame
+            Log.i(TAG, "Transparent session frame shown")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not show transparent session frame", e)
+            false
+        }
+    }
+
+    private fun removeSessionFrame(): Boolean = onMainThread {
+        val frame = sessionFrameView ?: return@onMainThread true
+        try {
+            val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+            manager.removeView(frame)
+            sessionFrameView = null
+            Log.i(TAG, "Transparent session frame removed")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not remove transparent session frame", e)
+            sessionFrameView = null
+            false
+        }
+    }
+
+    private fun onMainThread(action: () -> Boolean): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) return action()
+        val result = AtomicBoolean(false)
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try { result.set(action()) }
+            catch (e: Exception) { Log.e(TAG, "Main-thread overlay operation failed", e) }
+            finally { latch.countDown() }
+        }
+        return try { latch.await(4, TimeUnit.SECONDS) && result.get() }
+        catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     private fun hideSetupScreen() {
         val intent = Intent(this, MainActivity::class.java).apply {
