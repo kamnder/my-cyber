@@ -178,14 +178,31 @@ class LocalTvCommandService : Service() {
                 else JSONObject().put("ok", false).put("state", "LOCK_REQUESTED").put("error", "SCREEN_NOT_UPDATED")
             }
             "SET_ACTIVE" -> {
-                // Start the normal in-app TV launcher for the active session.
-                // No transparent window, HDMI operation, or system-wide lock is used.
-                prefs.edit().putString(KEY_SCREEN_STATE, "ACTIVE_REQUESTED").apply()
+                // Show the active-session screen, then let MainActivity launch
+                // the TV app whose visible Arabic name is "إعداد التلفاز".
+                prefs.edit()
+                    .putString(KEY_SCREEN_STATE, "ACTIVE_REQUESTED")
+                    .putString(KEY_SETTINGS_APP_STATE, "PENDING")
+                    .apply()
                 sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
                 showActiveScreen()
                 val shown = awaitScreenState("ACTIVE")
-                if (shown) JSONObject().put("ok", true).put("state", "ACTIVE")
-                else JSONObject().put("ok", false).put("state", "ACTIVE_REQUESTED").put("error", "SCREEN_NOT_UPDATED")
+                if (!shown) {
+                    JSONObject().put("ok", false)
+                        .put("state", "ACTIVE_REQUESTED")
+                        .put("error", "SCREEN_NOT_UPDATED")
+                } else {
+                    val settingsState = awaitSettingsAppLaunch()
+                    if (settingsState == "OPENED") {
+                        JSONObject().put("ok", true).put("state", "ACTIVE")
+                            .put("settingsApp", "OPENED")
+                    } else {
+                        JSONObject().put("ok", false).put("state", "ACTIVE")
+                            .put("settingsApp", settingsState)
+                            .put("error", if (settingsState == "NOT_FOUND")
+                                "TV_SETTINGS_APP_NOT_FOUND" else "TV_SETTINGS_APP_LAUNCH_FAILED")
+                    }
+                }
             }
             "GET_STATE" -> JSONObject().put("ok", true).put("paired", true)
                 .put("state", prefs.getString(KEY_SCREEN_STATE, "SETUP"))
@@ -224,6 +241,20 @@ class LocalTvCommandService : Service() {
         return false
     }
 
+    private fun awaitSettingsAppLaunch(): String {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 4000L
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val state = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_SETTINGS_APP_STATE, "PENDING") ?: "PENDING"
+            if (state != "PENDING") return state
+            try { Thread.sleep(50L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return "INTERRUPTED"
+            }
+        }
+        return "TIMEOUT"
+    }
+
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
@@ -256,6 +287,7 @@ class LocalTvCommandService : Service() {
         const val KEY_PIN = "pairing_pin"
         const val KEY_TOKEN = "pairing_token"
         const val KEY_SCREEN_STATE = "screen_state"
+        const val KEY_SETTINGS_APP_STATE = "settings_app_state"
         private const val KEY_FAILED_ATTEMPTS = "failed_pairing_attempts"
         private const val KEY_LOCKED_UNTIL = "pairing_locked_until"
         const val ACTION_SHOW_ACTIVE = "com.kamnder.mycybertv.SHOW_ACTIVE"

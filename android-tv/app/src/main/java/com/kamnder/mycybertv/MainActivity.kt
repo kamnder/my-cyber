@@ -176,7 +176,52 @@ class MainActivity : Activity() {
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(root)
-        root.post { setScreenState("ACTIVE") }
+        root.post {
+            setScreenState("ACTIVE")
+            launchTvSettingsApp()
+        }
+    }
+
+    /**
+     * Open the TV's own Settings app by its visible Arabic launcher label.
+     * This deliberately launches only the app named "إعداد التلفاز"; it does
+     * not change HDMI inputs, system settings, or HOME registration.
+     */
+    private fun launchTvSettingsApp() {
+        val prefs = getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE)
+        val expectedLabel = "إعداد التلفاز"
+        val normalized = { value: String ->
+            value.trim().replace(Regex("\\s+"), " ")
+        }
+
+        val launcherMatch = loadTvApps().firstOrNull {
+            normalized(it.title).equals(expectedLabel, ignoreCase = true)
+        }
+        val installedMatch = if (launcherMatch == null) {
+            packageManager.getInstalledApplications(0).firstOrNull { app ->
+                normalized(app.loadLabel(packageManager).toString())
+                    .equals(expectedLabel, ignoreCase = true)
+            }
+        } else null
+
+        val launchIntent = launcherMatch?.launchIntent
+            ?: installedMatch?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+
+        if (launchIntent == null) {
+            prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_STATE, "NOT_FOUND").apply()
+            android.util.Log.e("MyCyberTv", "TV Settings app with label '$expectedLabel' was not found or has no launch intent")
+            return
+        }
+
+        try {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+            prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_STATE, "OPENED").apply()
+            android.util.Log.i("MyCyberTv", "Opened TV Settings app: $expectedLabel")
+        } catch (error: Exception) {
+            prefs.edit().putString(LocalTvCommandService.KEY_SETTINGS_APP_STATE, "FAILED").apply()
+            android.util.Log.e("MyCyberTv", "Could not open TV Settings app: $expectedLabel", error)
+        }
     }
 
     private data class TvLaunchableApp(
