@@ -174,7 +174,6 @@ class LocalTvCommandService : Service() {
                 // the setup Activity may have been recreated or its receiver detached.
                 // Route the command through an explicit Activity intent so both the
                 // foreground setup screen and a stopped screen Activity are dismissed.
-                sendBroadcast(Intent(ACTION_SHOW_ACTIVE).setPackage(packageName))
                 hideSetupScreen()
                 JSONObject().put("ok", true).put("state", "ACTIVE")
             }
