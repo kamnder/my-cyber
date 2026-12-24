@@ -364,10 +364,42 @@ class MainActivity : Activity() {
     }
     private fun startConfiguredSession(deviceName: String, minutes: Int?, rate: Long, playMode: String) {
         runCatching {
-            store.startSession(deviceName, minutes, rate, playMode); SessionTimerService.start(this@MainActivity)
+            store.startSession(deviceName, minutes, rate, playMode)
+            SessionTimerService.start(this@MainActivity)
             io.execute {
-                val result = runCatching { TvLocalClient.findByDeviceName(this@MainActivity, deviceName)?.let { TvLocalClient.command(it, "SET_ACTIVE") } }
-                runOnUiThread { toast(if (result.isSuccess && result.getOrNull() != null) "بدأت الجلسة وظهرت الشاشة." else "بدأت الجلسة محلياً؛ الشاشة اختيارية."); render() }
+                val result = runCatching {
+                    val paired = TvLocalClient.load(this@MainActivity)
+                    // Prefer an exact counter-to-TV match. If the shop has only one
+                    // paired TV, use it as the unambiguous active display.
+                    val tv = paired.firstOrNull { it.deviceName == deviceName }
+                        ?: paired.singleOrNull()
+                        ?: throw IllegalStateException(
+                            if (paired.isEmpty()) "لا توجد شاشة مقترنة بالهاتف. اربط الشاشة من إدارة الأجهزة أولاً."
+                            else "اسم العداد لا يطابق أي شاشة، وهناك أكثر من شاشة مقترنة."
+                        )
+                    var lastError: Exception? = null
+                    repeat(3) { attempt ->
+                        if (lastError != null || attempt == 0) {
+                            try {
+                                TvLocalClient.command(tv, "SET_ACTIVE")
+                                lastError = null
+                            } catch (error: Exception) {
+                                lastError = error
+                                if (attempt < 2) Thread.sleep(900L)
+                            }
+                        }
+                    }
+                    lastError?.let { throw it }
+                    tv.deviceName
+                }
+                runOnUiThread {
+                    if (result.isSuccess) {
+                        toast("بدأت الجلسة وتم إرسال أمر إخفاء واجهة الشاشة.")
+                    } else {
+                        toast("بدأت الجلسة على الهاتف، لكن تعذّر إخفاء الشاشة: ${result.exceptionOrNull()?.message ?: "تحقق من اتصال الشاشة واقترانها" }")
+                    }
+                    render()
+                }
             }
         }.onFailure { toast(it.message ?: "تعذر بدء الجلسة.") }
     }
