@@ -2,6 +2,7 @@ package com.kamnder.mycybertv
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
+import android.content.Intent
 import android.content.Context
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -13,7 +14,15 @@ class HomeActionAccessibilityService : AccessibilityService() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val foregroundPackage = event.packageName?.toString() ?: return
+        sendBroadcast(
+            Intent(LocalTvCommandService.ACTION_SETTINGS_WINDOW_FOREGROUND)
+                .setPackage(packageName)
+                .putExtra(LocalTvCommandService.EXTRA_FOREGROUND_PACKAGE, foregroundPackage)
+        )
+    }
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
