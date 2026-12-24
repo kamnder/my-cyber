@@ -14,7 +14,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -22,7 +21,7 @@ class MainActivity : Activity() {
     private val activeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                LocalTvCommandService.ACTION_SHOW_ACTIVE -> finish()
+                LocalTvCommandService.ACTION_SHOW_ACTIVE -> hideLockScreenToPreviousContent()
                 LocalTvCommandService.ACTION_SHOW_BLACK -> showBlackScreen()
             }
         }
@@ -36,24 +35,34 @@ class MainActivity : Activity() {
             setTurnScreenOn(true)
         }
         startLocalService()
-        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
-            // Active-session command: this Activity must not leave the setup UI visible.
-            finish()
-            return
-        }
-        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
         val filter = IntentFilter().apply {
             addAction(LocalTvCommandService.ACTION_SHOW_ACTIVE)
             addAction(LocalTvCommandService.ACTION_SHOW_BLACK)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
+
+        if (intent.getBooleanExtra(EXTRA_ACTIVE, false)) {
+            hideLockScreenToPreviousContent()
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_LOCKED, false)) showBlackScreen() else showSetupScreen()
     }
 
     private fun startLocalService() {
         val serviceIntent = Intent(this, LocalTvCommandService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
         else startService(serviceIntent)
+    }
+
+    /**
+     * Do not finish a HOME activity: Android immediately starts the HOME app
+     * again, which caused the lock screen to flash back. Move its task behind
+     * the currently displayed TV/content task instead.
+     */
+    private fun hideLockScreenToPreviousContent() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        moveTaskToBack(true)
     }
 
     override fun onResume() {
@@ -65,7 +74,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         when {
-            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> finish()
+            intent?.getBooleanExtra(EXTRA_ACTIVE, false) == true -> hideLockScreenToPreviousContent()
             intent?.getBooleanExtra(EXTRA_LOCKED, false) == true -> showBlackScreen()
         }
     }
@@ -75,19 +84,13 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    /**
-     * Show the actual approved lock-screen artwork shipped with the TV app.
-     * Previously this method drew a plain dark layout and never loaded lock_screen.jpg.
-     */
     private fun showBlackScreen() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         )
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        // Native MY CYBER lock screen: no poster/image asset.
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -116,15 +119,9 @@ class MainActivity : Activity() {
             setTextColor(android.graphics.Color.WHITE)
             setPadding(12, 18, 12, 18)
         }
-        root.addView(logo, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        root.addView(brand, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        root.addView(message, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        root.addView(logo, LinearLayout.LayoutParams(-1, -2))
+        root.addView(brand, LinearLayout.LayoutParams(-1, -2))
+        root.addView(message, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
     }
 
@@ -158,11 +155,7 @@ class MainActivity : Activity() {
             text = "تفعيل الظهور فوق التطبيقات الأخرى"
             setOnClickListener { openOverlaySettings() }
         })
-        root.addView(line("اترك هذا التطبيق مفتوحاً أثناء تشغيل المحل.", 15f))
-        root.addView(Button(this).apply {
-            text = "إخفاء لوحة الشاشة"
-            setOnClickListener { finish() }
-        })
+        root.addView(line("اترك خدمة MY CYBER TV تعمل لاستقبال أوامر الهاتف.", 15f))
         setContentView(root)
     }
 
