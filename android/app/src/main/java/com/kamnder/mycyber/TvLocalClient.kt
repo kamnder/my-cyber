@@ -49,10 +49,10 @@ object TvLocalClient {
         return LocalTv(deviceName, host, response.optInt("port", TV_PORT), token)
     }
 
-    fun command(tv: LocalTv, action: String): String {
+    fun command(tv: LocalTv, action: String, sessionId: String? = null): String {
         require(action == "SET_BLACK" || action == "SET_ACTIVE" || action == "GET_STATE")
         val response = request(tv.host, tv.port,
-            JSONObject().put("action", action).put("token", tv.token))
+            JSONObject().put("action", action).put("token", tv.token).apply { if (!sessionId.isNullOrBlank()) put("sessionId", sessionId) })
         if (!response.optBoolean("ok"))
             throw IllegalStateException(response.optString("error", "COMMAND_FAILED"))
         return response.optString("state", "OK")
