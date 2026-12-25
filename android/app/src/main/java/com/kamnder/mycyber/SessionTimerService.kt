@@ -57,10 +57,22 @@ class SessionTimerService : Service() {
                             } else {
                                 repeat(3) { attempt ->
                                     if (!delivered) {
-                                        runCatching {
-                                            TvLocalClient.command(tv, "SET_BLACK")
+                                        // A queued lock belongs to an older session. If this
+                                        // counter has already started a new session, retire the
+                                        // stale command instead of blacking out the active screen.
+                                        val hasNewActiveSession = store.activeSessions().any {
+                                            it.deviceName.trim().equals(command.deviceName.trim(), ignoreCase = true)
+                                        }
+                                        if (hasNewActiveSession) {
                                             delivered = true
-                                        }.onFailure { error = it.message ?: "فشل اتصال الشاشة." }
+                                            error = "SUPERSEDED_BY_ACTIVE_SESSION"
+                                            android.util.Log.i(TAG, "Skipping stale TV blackout for " + command.deviceName + ": a new session is active.")
+                                        } else {
+                                            runCatching {
+                                                TvLocalClient.command(tv, "SET_BLACK")
+                                                delivered = true
+                                            }.onFailure { error = it.message ?: "فشل اتصال الشاشة." }
+                                        }
                                         if (!delivered && attempt < 2) Thread.sleep(1500L)
                                     }
                                 }
