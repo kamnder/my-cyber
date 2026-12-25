@@ -364,7 +364,7 @@ class MainActivity : Activity() {
     }
     private fun startConfiguredSession(deviceName: String, minutes: Int?, rate: Long, playMode: String) {
         runCatching {
-            store.startSession(deviceName, minutes, rate, playMode)
+            val startedSession = store.startSession(deviceName, minutes, rate, playMode)
             SessionTimerService.start(this@MainActivity)
             io.execute {
                 val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName)
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
                 for (attempt in 0..2) {
                     if (delivered) break
                     try {
-                        TvLocalClient.command(tv, "SET_ACTIVE")
+                        TvLocalClient.command(tv, "SET_ACTIVE", startedSession.id)
                         delivered = true
                     } catch (error: Exception) {
                         lastError = error.message ?: error.javaClass.simpleName
@@ -509,7 +509,7 @@ class MainActivity : Activity() {
             val outcome = if (tv == null) {
                 Result.failure< String >(IllegalStateException("لا توجد شاشة مقترنة بهذا الجهاز."))
             } else {
-                runCatching { TvLocalClient.command(tv, "SET_BLACK") }
+                runCatching { TvLocalClient.command(tv, "SET_BLACK", sessionId) }
             }
             runOnUiThread {
                 if (outcome.isSuccess) {
