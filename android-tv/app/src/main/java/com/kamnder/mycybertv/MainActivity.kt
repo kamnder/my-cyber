@@ -46,9 +46,12 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(activeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(activeReceiver, filter)
 
+        val savedScreenState = getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE)
+            .getString(LocalTvCommandService.KEY_SCREEN_STATE, "SETUP")
         when {
             intent.getBooleanExtra(EXTRA_ACTIVE, false) -> showActiveHomeScreen()
             intent.getBooleanExtra(EXTRA_LOCKED, false) -> showBlackScreen()
+            savedScreenState == "ACTIVE" || savedScreenState == "ACTIVE_REQUESTED" -> showActiveHomeScreen()
             getSharedPreferences(LocalTvCommandService.PREFS, MODE_PRIVATE)
                 .getString(LocalTvCommandService.KEY_TOKEN, null) != null -> showBlackScreen()
             else -> showSetupScreen()
