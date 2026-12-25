@@ -69,7 +69,7 @@ class SessionTimerService : Service() {
                                             android.util.Log.i(TAG, "Skipping stale TV blackout for " + command.deviceName + ": a new session is active.")
                                         } else {
                                             runCatching {
-                                                TvLocalClient.command(tv, "SET_BLACK")
+                                                TvLocalClient.command(tv, "SET_BLACK", command.sessionId)
                                                 delivered = true
                                             }.onFailure { error = it.message ?: "فشل اتصال الشاشة." }
                                         }
