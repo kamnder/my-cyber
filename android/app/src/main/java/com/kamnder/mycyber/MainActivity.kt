@@ -501,6 +501,25 @@ class MainActivity : Activity() {
         SessionTimerService.start(this@MainActivity)
         render()
         showInvoiceDialog(sessionId)
+
+        // Ending a session must also command its paired TV to show the black lock screen.
+        // Keep the network call off the UI thread so the invoice remains responsive.
+        io.execute {
+            val tv = TvLocalClient.findByDeviceName(this@MainActivity, deviceName)
+            val outcome = if (tv == null) {
+                Result.failure< String >(IllegalStateException("لا توجد شاشة مقترنة بهذا الجهاز."))
+            } else {
+                runCatching { TvLocalClient.command(tv, "SET_BLACK") }
+            }
+            runOnUiThread {
+                if (outcome.isSuccess) {
+                    toast("انتهت الجلسة وتم إرسال أمر الشاشة السوداء.")
+                } else {
+                    toast("انتهت الجلسة، لكن الشاشة لم تنفّذ الإظلام: " +
+                        (outcome.exceptionOrNull()?.message ?: "فشل تنفيذ الأمر"))
+                }
+            }
+        }
     }
 
     private fun showInvoiceDialog(sessionId: String) {
