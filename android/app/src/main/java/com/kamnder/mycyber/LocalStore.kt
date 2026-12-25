@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class TvLockCommand(val id: String, val deviceName: String)
+data class TvLockCommand(val id: String, val sessionId: String, val deviceName: String)
 
 data class LocalSession(
     val id: String, val deviceName: String, val startedAt: Long,
@@ -336,9 +336,9 @@ class LocalStore private constructor(context: Context) :
 
     fun pendingTvLockCommands(): List<TvLockCommand> {
         val rows = mutableListOf<TvLockCommand>()
-        readableDatabase.query("tv_lock_queue", arrayOf("id", "device_name"),
+        readableDatabase.query("tv_lock_queue", arrayOf("id", "session_id", "device_name"),
             "status='pending' AND attempts < 10", null, null, null, "created_at ASC").use { c ->
-            while (c.moveToNext()) rows += TvLockCommand(c.getString(0), c.getString(1))
+            while (c.moveToNext()) rows += TvLockCommand(c.getString(0), c.getString(1), c.getString(2))
         }
         return rows
     }
