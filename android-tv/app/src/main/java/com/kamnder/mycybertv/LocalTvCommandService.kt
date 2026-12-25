@@ -209,19 +209,48 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
-                // Do not launch MainActivity from the background: Android/vendor TV
-                // launch restrictions can leave the Settings app in front until HOME.
-                // Put an opaque MY CYBER lock layer directly above the current TV app.
-                prefs.edit().putString(KEY_SCREEN_STATE, "LOCK_REQUESTED").apply()
-                val shown = showLockedOverlay()
+                // Remove the old transparent active-session frame before adding
+                // the opaque lock layer. Retry after the vendor Settings window
+                // has had a moment to settle; some TV firmwares reject the first
+                // WindowManager addView immediately after an app transition.
+                prefs.edit().putString(KEY_SCREEN_STATE, "LOCK_REQUESTED")
+                    .putString(KEY_OVERLAY_STATE, "LOCK_REQUESTED").apply()
+                removeActiveOverlay()
+                var shown = false
+                repeat(3) { attempt ->
+                    if (!shown) {
+                        shown = showLockedOverlay()
+                        if (!shown && attempt < 2) {
+                            try { Thread.sleep(350L * (attempt + 1)) }
+                            catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                            }
+                        }
+                    }
+                }
                 if (shown) {
                     prefs.edit().putString(KEY_SCREEN_STATE, "LOCKED")
                         .putString(KEY_OVERLAY_STATE, "VISIBLE").apply()
+                    Log.i(TAG, "SET_BLACK completed: opaque lock overlay visible")
                     JSONObject().put("ok", true).put("state", "LOCKED")
                         .put("overlay", "VISIBLE")
                 } else {
+                    // Android 9 fallback: bring the native MY CYBER lock Activity
+                    // forward if the TV firmware refuses application overlays.
+                    val fallback = runCatching {
+                        showLockedScreen()
+                        true
+                    }.getOrElse {
+                        Log.e(TAG, "SET_BLACK Activity fallback was blocked", it)
+                        false
+                    }
+                    val overlayState = prefs.getString(KEY_OVERLAY_STATE, "FAILED") ?: "FAILED"
+                    Log.e(TAG, "SET_BLACK could not add overlay; activityFallback=$fallback state=$overlayState")
                     JSONObject().put("ok", false).put("state", "LOCK_REQUESTED")
-                        .put("error", "LOCK_OVERLAY_FAILED")
+                        .put("overlay", overlayState)
+                        .put("activityFallbackRequested", fallback)
+                        .put("error", if (overlayState == "PERMISSION_REQUIRED")
+                            "OVERLAY_PERMISSION_REQUIRED" else "LOCK_OVERLAY_FAILED")
                 }
             }
             "SET_ACTIVE" -> {
