@@ -242,6 +242,13 @@ class LocalStore private constructor(context: Context) :
         val shiftId = currentOpenShiftId(db)
         val row = LocalSession(UUID.randomUUID().toString(), deviceName, now,
             durationMinutes?.let { now + it * 60_000L }, hourlyRatePiasters, "active", playMode, shiftId)
+        // A new session supersedes any delayed blackout queued by an older session
+        // on this same counter. Otherwise the timer service could lock the TV
+        // immediately after the new SET_ACTIVE command.
+        db.update("tv_lock_queue", ContentValues().apply {
+            put("status", "done")
+            put("last_error", "SUPERSEDED_BY_NEW_SESSION")
+        }, "device_name=? AND status='pending'", arrayOf(deviceName))
         db.insertOrThrow("sessions", null, ContentValues().apply {
             put("id", row.id); put("device_name", row.deviceName); put("started_at", row.startedAt)
             if (row.endsAt == null) putNull("ends_at") else put("ends_at", row.endsAt)
