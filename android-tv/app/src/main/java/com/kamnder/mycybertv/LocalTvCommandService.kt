@@ -209,6 +209,14 @@ class LocalTvCommandService : Service() {
 
         return when (action) {
             "SET_BLACK" -> {
+                val requestedSessionId = request.optString("sessionId")
+                val latestActiveSessionId = prefs.getString(KEY_ACTIVE_SESSION_ID, null)
+                if (!requestedSessionId.isNullOrBlank() && !latestActiveSessionId.isNullOrBlank() &&
+                    requestedSessionId != latestActiveSessionId) {
+                    Log.w(TAG, "Ignoring stale SET_BLACK for session=$requestedSessionId; current=$latestActiveSessionId")
+                    return JSONObject().put("ok", true).put("state", "ACTIVE")
+                        .put("ignored", true).put("reason", "STALE_SESSION_COMMAND")
+                }
                 // Remove the old transparent active-session frame before adding
                 // the opaque lock layer. Retry after the vendor Settings window
                 // has had a moment to settle; some TV firmwares reject the first
@@ -254,6 +262,12 @@ class LocalTvCommandService : Service() {
                 }
             }
             "SET_ACTIVE" -> {
+                val requestedSessionId = request.optString("sessionId")
+                if (requestedSessionId.isBlank())
+                    return JSONObject().put("ok", false).put("error", "SESSION_ID_REQUIRED")
+                // Record the newest session before changing the visible screen. Any delayed
+                // blackout carrying an older session id will now be rejected by this TV.
+                prefs.edit().putString(KEY_ACTIVE_SESSION_ID, requestedSessionId).apply()
                 // Show the active-session screen, then let MainActivity launch
                 // the TV app whose visible Arabic name is "إعداد التلفاز".
                 prefs.edit()
@@ -602,6 +616,7 @@ class LocalTvCommandService : Service() {
         const val KEY_PIN = "pairing_pin"
         const val KEY_TOKEN = "pairing_token"
         const val KEY_SCREEN_STATE = "screen_state"
+        const val KEY_ACTIVE_SESSION_ID = "active_session_id"
         const val KEY_SETTINGS_APP_STATE = "settings_app_state"
         const val KEY_OVERLAY_STATE = "active_overlay_state"
         const val KEY_SETTINGS_APP_PACKAGE = "settings_app_package"
