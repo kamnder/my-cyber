@@ -70,13 +70,38 @@ object TvLocalClient {
     }
 
     private fun request(host: String, port: Int, payload: JSONObject): JSONObject {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, port), 4000)
+        // The TV service starts its TCP listener on a worker thread. On the first
+        // app launch the phone can issue START before the socket has finished binding.
+        // Retry connection establishment only; never resend a command after a socket
+        // has connected, because SET_ACTIVE/SET_BLACK may already have been executed.
+        var socket: Socket? = null
+        var lastConnectError: java.io.IOException? = null
+        for (attempt in 0 until 10) {
+            val candidate = Socket()
+            try {
+                candidate.connect(InetSocketAddress(host, port), 1500)
+                socket = candidate
+                break
+            } catch (error: java.io.IOException) {
+                runCatching { candidate.close() }
+                lastConnectError = error
+                if (attempt < 9) {
+                    try { Thread.sleep(500L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IllegalStateException("تم إلغاء الاتصال بالشاشة.", error)
+                    }
+                }
+            }
+        }
+        val connected = socket ?: throw IllegalStateException(
+            "الشاشة لم تجهز استقبال الأوامر بعد. حاول مرة أخرى.",
+            lastConnectError
+        )
+        connected.use { activeSocket ->
             // Session commands can take several seconds while the TV switches activities and restores its overlay.
-            // Keep the TCP response window longer than the TV-side UI transition budget.
-            socket.soTimeout = 20000
-            val writer = PrintWriter(socket.getOutputStream(), true)
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+            activeSocket.soTimeout = 20000
+            val writer = PrintWriter(activeSocket.getOutputStream(), true)
+            val reader = BufferedReader(InputStreamReader(activeSocket.getInputStream(), Charsets.UTF_8))
             writer.println(payload.toString())
             val line = reader.readLine() ?: throw IllegalStateException("لم يصل رد من الشاشة.")
             if (line.length > 4096) throw IllegalStateException("رد الشاشة أكبر من المسموح.")
