@@ -25,6 +25,12 @@ class MainActivity : Activity() {
     private var activeSessionManagementDialog: AlertDialog? = null
     private val securityPrefs by lazy { getSharedPreferences("my_cyber_security", MODE_PRIVATE) }
     private var statsMonthOffset = 0
+    private var cardSequence = 0
+    private val cardPalette = listOf(
+        Color.rgb(20, 72, 112), Color.rgb(18, 91, 82), Color.rgb(76, 51, 125),
+        Color.rgb(128, 62, 42), Color.rgb(22, 83, 112), Color.rgb(112, 48, 77),
+        Color.rgb(34, 91, 65), Color.rgb(105, 82, 35), Color.rgb(48, 65, 119)
+    )
     private val durationOptions = listOf(
         "0.25 ساعة • ربع ساعة (15 دقيقة)" to 15,
         "0.50 ساعة • نصف ساعة (30 دقيقة)" to 30,
@@ -124,14 +130,14 @@ class MainActivity : Activity() {
                         Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
                         Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
                     val navIndex = navButtons.size.coerceIn(0, navColors.lastIndex)
-                    background = shape(if (currentTab == key) navColors[navIndex] else Color.rgb(22, 29, 51), 17)
-                    elevation = dp(if (currentTab == key) 7 else 2).toFloat()
+                    background = shape(navColors[navIndex], 17).apply { setStroke(dp(2), Color.argb(210, 120, 220, 255)) }
+                    elevation = dp(if (currentTab == key) 11 else 6).toFloat()
                     addView(GlowIconView(this@MainActivity, iconKind), LinearLayout.LayoutParams(dp(30), dp(30)))
-                    addView(label(title, 12, white, true).apply { gravity = Gravity.CENTER })
+                    addView(label(title, 13, white, true).apply { gravity = Gravity.CENTER })
                     setOnClickListener { currentTab = key; updateNavSelection(); render() }
                 }
                 navButtons[key] = tile
-                nav.addView(tile, LinearLayout.LayoutParams(dp(96), dp(88)).apply { marginEnd = dp(8) })
+                nav.addView(tile, LinearLayout.LayoutParams(dp(108), dp(100)).apply { marginEnd = dp(9) })
             }
         val navScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -151,6 +157,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        cardSequence = 0
         updateNavSelection()
         renderEmployeeStrip()
         content.removeAllViews()
@@ -302,11 +309,11 @@ class MainActivity : Activity() {
     private fun choiceTile(icon: String, tint: Int, title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = shape(Color.rgb(20, 28, 48), 18).apply { setStroke(dp(2), tint) }
-            elevation = dp(5).toFloat(); contentDescription = title + " " + subtitle
+            background = shape(tint, 18).apply { setStroke(dp(2), Color.argb(230, 235, 250, 255)) }
+            elevation = dp(12).toFloat(); contentDescription = title + " " + subtitle
             addView(GlowIconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(62), dp(62)))
-            addView(label(title, 20, white, true).apply { gravity = Gravity.CENTER })
-            addView(label(subtitle, 12, muted, true).apply { gravity = Gravity.CENTER })
+            addView(label(title, 21, Color.rgb(8, 20, 34), true).apply { gravity = Gravity.CENTER })
+            addView(label(subtitle, 13, Color.rgb(15, 29, 46), true).apply { gravity = Gravity.CENTER })
             setOnClickListener { onClick() }
         }
     }
@@ -1286,10 +1293,10 @@ class MainActivity : Activity() {
                 Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
                 Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
             val index = navButtons.keys.indexOf(key).coerceIn(0, navColors.lastIndex)
-            view.background = shape(if (selected) navColors[index] else Color.rgb(22, 29, 51), 17)
-            view.elevation = dp(if (selected) 5 else 1).toFloat()
+            view.background = shape(navColors[index], 17).apply { setStroke(dp(2), Color.argb(210, 120, 220, 255)) }
+            view.elevation = dp(if (selected) 11 else 6).toFloat()
             if (view.childCount > 1 && view.getChildAt(1) is TextView) {
-                (view.getChildAt(1) as TextView).setTextColor(if (selected) white else muted)
+                (view.getChildAt(1) as TextView).setTextColor(white)
             }
         }
     }
@@ -1321,10 +1328,13 @@ class MainActivity : Activity() {
         content.addView(row)
     }
     private fun card(build: LinearLayout.() -> Unit) {
+        val tint = cardPalette[cardSequence.mod(cardPalette.size)]
+        cardSequence++
+        val glow = Color.rgb((Color.red(tint) + 75).coerceAtMost(255), (Color.green(tint) + 75).coerceAtMost(255), (Color.blue(tint) + 75).coerceAtMost(255))
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = shape(panel, 22).apply { setStroke(dp(1), Color.argb(135, 82, 115, 190)) }
-            elevation = dp(7).toFloat()
+            background = shape(tint, 22).apply { setStroke(dp(2), Color.argb(220, Color.red(glow), Color.green(glow), Color.blue(glow))) }
+            elevation = dp(10).toFloat()
         }
         box.build()
         val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
