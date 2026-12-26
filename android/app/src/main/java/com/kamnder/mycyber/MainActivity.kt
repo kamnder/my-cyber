@@ -289,13 +289,9 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(18), dp(18), dp(14)) }
         lateinit var dialog: AlertDialog
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("single", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(128), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(128), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("single", accent, "سنجل", "لاعب واحد") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", accent, "ملتي", "لاعبان أو أكثر") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
         box.addView(row)
-        val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        captions.addView(label("سنجل • لاعب واحد", 15, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
-        captions.addView(label("ملتي • لاعبان أو أكثر", 15, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
-        box.addView(captions)
         dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
     }
@@ -303,12 +299,14 @@ class MainActivity : Activity() {
         val rows = parse(store.devicesJson())
         return (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("name") == deviceName }
     }
-    private fun choiceTile(icon: String, tint: Int, onClick: () -> Unit): LinearLayout {
+    private fun choiceTile(icon: String, tint: Int, title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = shape(Color.rgb(20, 28, 48), 18).apply { setStroke(dp(1), tint) }
-            elevation = dp(4).toFloat(); contentDescription = icon
-            addView(GlowIconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(66), dp(66)))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = shape(Color.rgb(20, 28, 48), 18).apply { setStroke(dp(2), tint) }
+            elevation = dp(5).toFloat(); contentDescription = title + " " + subtitle
+            addView(GlowIconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(62), dp(62)))
+            addView(label(title, 20, white, true).apply { gravity = Gravity.CENTER })
+            addView(label(subtitle, 12, muted, true).apply { gravity = Gravity.CENTER })
             setOnClickListener { onClick() }
         }
     }
