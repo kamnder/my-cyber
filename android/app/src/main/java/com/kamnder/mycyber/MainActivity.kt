@@ -120,16 +120,18 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     setPadding(dp(3), dp(7), dp(3), dp(6))
-                    background = shape(if (currentTab == key) Color.rgb(22, 67, 78) else panel, 15)
-                    elevation = dp(if (currentTab == key) 5 else 1).toFloat()
-                    addView(GlowIconView(this@MainActivity, iconKind), LinearLayout.LayoutParams(dp(25), dp(25)))
-                    addView(label(title, 10, if (currentTab == key) white else muted, currentTab == key).apply {
-                        gravity = Gravity.CENTER
-                    })
+                    val navColors = listOf(Color.rgb(16, 91, 150), Color.rgb(20, 112, 105), Color.rgb(91, 65, 157),
+                        Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
+                        Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
+                    val navIndex = navButtons.size.coerceIn(0, navColors.lastIndex)
+                    background = shape(if (currentTab == key) navColors[navIndex] else Color.rgb(22, 29, 51), 17)
+                    elevation = dp(if (currentTab == key) 7 else 2).toFloat()
+                    addView(GlowIconView(this@MainActivity, iconKind), LinearLayout.LayoutParams(dp(30), dp(30)))
+                    addView(label(title, 12, white, true).apply { gravity = Gravity.CENTER })
                     setOnClickListener { currentTab = key; updateNavSelection(); render() }
                 }
                 navButtons[key] = tile
-                nav.addView(tile, LinearLayout.LayoutParams(dp(88), dp(78)).apply { marginEnd = dp(7) })
+                nav.addView(tile, LinearLayout.LayoutParams(dp(96), dp(88)).apply { marginEnd = dp(8) })
             }
         val navScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -287,12 +289,12 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(18), dp(18), dp(14)) }
         lateinit var dialog: AlertDialog
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("single", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", violet) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("single", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(128), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", accent) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(128), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        captions.addView(label("سنجل", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
-        captions.addView(label("ملتي", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        captions.addView(label("سنجل • لاعب واحد", 15, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        captions.addView(label("ملتي • لاعبان أو أكثر", 15, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         box.addView(captions)
         dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
@@ -1264,7 +1266,11 @@ class MainActivity : Activity() {
     private fun updateNavSelection() {
         navButtons.forEach { (key, view) ->
             val selected = key == currentTab
-            view.background = shape(if (selected) Color.rgb(22, 67, 78) else panel, 15)
+            val navColors = listOf(Color.rgb(16, 91, 150), Color.rgb(20, 112, 105), Color.rgb(91, 65, 157),
+                Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
+                Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
+            val index = navButtons.keys.indexOf(key).coerceIn(0, navColors.lastIndex)
+            view.background = shape(if (selected) navColors[index] else Color.rgb(22, 29, 51), 17)
             view.elevation = dp(if (selected) 5 else 1).toFloat()
             if (view.childCount > 1 && view.getChildAt(1) is TextView) {
                 (view.getChildAt(1) as TextView).setTextColor(if (selected) white else muted)
@@ -1274,10 +1280,10 @@ class MainActivity : Activity() {
 
     private fun updateModeButtons(single: Button, multi: Button, mode: String) {
         val isSingle = mode == "single"
-        single.background = shape(if (isSingle) accent else panel, 14)
-        multi.background = shape(if (!isSingle) violet else panel, 14)
-        single.setTextColor(if (isSingle) Color.rgb(8, 25, 27) else muted)
-        multi.setTextColor(if (!isSingle) Color.WHITE else muted)
+        single.background = shape(if (isSingle) accent else Color.rgb(20, 28, 48), 14)
+        multi.background = shape(if (!isSingle) accent else Color.rgb(20, 28, 48), 14)
+        single.setTextColor(if (isSingle) Color.rgb(8, 25, 27) else white)
+        multi.setTextColor(if (!isSingle) Color.rgb(8, 25, 27) else white)
     }
 
     private fun section(text: String) {
