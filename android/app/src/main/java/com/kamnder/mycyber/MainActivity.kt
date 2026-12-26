@@ -321,8 +321,8 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(10)) }
         box.addView(label("سعر الساعة: " + money(rate), 14, accent, true))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("timer", accent) { dialog.dismiss(); showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("open", orange) { dialog.dismiss(); startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("timer", accent, "وقت محدد", "اختيار مدة الجلسة") { dialog.dismiss(); showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("open", orange, "وقت مفتوح", "بدون مؤقت") { dialog.dismiss(); startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         captions.addView(label("وقت محدد", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
