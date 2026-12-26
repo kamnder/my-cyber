@@ -1005,31 +1005,40 @@ class MainActivity : Activity() {
     }
 
     private fun renderHistory() {
-        section("ملخص الإيرادات")
-        val finance = org.json.JSONObject(store.financeJson())
+        section("الفواتير اليومية")
+        val todayStart = dayStart(0)
+        val today = org.json.JSONObject(store.dailyReportJson(todayStart, todayStart + 24L * 60L * 60L * 1000L))
         card {
-            addView(label("إيرادات الجلسات", 13, muted))
-            addView(label(money(finance.optLong("sessionIncome")), 22, white, true))
-            addView(label("إيرادات المشروبات", 13, muted))
-            addView(label(money(finance.optLong("drinkIncome")), 22, white, true))
-            addView(label("إجمالي الإيرادات: ${money(finance.optLong("totalIncome"))}", 17, accent, true))
-            addView(label("إجمالي المصروفات: ${money(finance.optLong("expenses"))}", 16, orange, true))
-            addView(label("صافي المحل: ${money(finance.optLong("net"))}", 19, accent, true))
+            addView(label("أرباح اليوم", 17, white, true))
+            addView(label(money(today.optLong("net")), 30, accent, true))
+            addView(label("الإيرادات: " + money(today.optLong("totalIncome")) + " • المصروفات: " + money(today.optLong("expenses")), 13, muted))
+            addView(label("عدد الفواتير: " + today.optInt("sessionCount"), 13, muted))
         }
-        section("آخر الجلسات")
         renderSelectedInvoiceDeleteAction()
         val sessions = parse(store.sessionsJson())
-        for (i in 0 until sessions.length()) {
-            val s = sessions.getJSONObject(i)
+        val finished = (0 until sessions.length()).map { sessions.getJSONObject(it) }.filter { it.optString("status") == "finished" && it.optLong("endedAt") > 0L }
+        for (offset in 0..30) {
+            val start = dayStart(offset)
+            val end = start + 24L * 60L * 60L * 1000L
+            val dayRows = finished.filter { it.optLong("endedAt") >= start && it.optLong("endedAt") < end }
+            if (dayRows.isEmpty() && offset > 0) continue
+            val report = org.json.JSONObject(store.dailyReportJson(start, end))
+            section(dayTitle(offset) + " • " + dayRows.size + " فاتورة")
             card {
-                addView(label(s.optString("deviceName"), 16, white, true))
-                addView(label(if (s.optString("status") == "active") "نشطة" else "منتهية • تم تسجيلها", 12, if (s.optString("status") == "active") accent else muted))
-                if (s.has("endedAt")) addView(label("انتهت: " + clock(s.optLong("endedAt")), 11, muted))
-                addView(label("▤  الفاتورة  •  ${money(s.optLong("amountPiasters"))}", 13, muted))
-                if (s.optString("status") == "finished") {
-                    addView(invoiceSelectionControl(s.optString("id")))
+                addView(label("صافي اليوم", 13, muted))
+                addView(label(money(report.optLong("net")), 25, if (report.optLong("net") >= 0) accent else danger, true))
+                addView(label("الإيرادات: " + money(report.optLong("totalIncome")) + " • المصروفات: " + money(report.optLong("expenses")), 13, muted))
+            }
+            dayRows.forEach { item ->
+                card {
+                    addView(label(item.optString("deviceName"), 16, white, true))
+                    addView(label("قيمة الفاتورة: " + money(item.optLong("amountPiasters")), 17, orange, true))
+                    addView(label("وقت الانتهاء: " + clock(item.optLong("endedAt")), 12, muted))
+                    addView(button("عرض الفاتورة كاملة", blue) { showInvoiceDialog(item.optString("id")) })
+                    addView(invoiceSelectionControl(item.optString("id")))
                 }
             }
+            if (dayRows.isEmpty()) card { addView(label("لا توجد فواتير مسجلة اليوم حتى الآن.", 13, muted)) }
         }
     }
 
@@ -1350,6 +1359,19 @@ class MainActivity : Activity() {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
     private fun parse(value: String) = JSONArray(value)
+    private fun dayStart(daysAgo: Int): Long {
+        val calendar = java.util.Calendar.getInstance()
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0); calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0); calendar.set(java.util.Calendar.MILLISECOND, 0)
+        return calendar.timeInMillis
+    }
+    private fun dayTitle(daysAgo: Int): String {
+        val calendar = java.util.Calendar.getInstance()
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        val date = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale("ar")).format(calendar.time)
+        return when (daysAgo) { 0 -> "اليوم • " + date; 1 -> "أمس • " + date; else -> date }
+    }
     private fun money(piasters: Long) = String.format("%.2f ج.م", piasters / 100.0)
     private fun clock(time: Long) = java.text.SimpleDateFormat("hh:mm a", java.util.Locale("ar")).format(java.util.Date(time))
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
