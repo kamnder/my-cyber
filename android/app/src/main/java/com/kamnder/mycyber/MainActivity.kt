@@ -296,9 +296,10 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(18), dp(18), dp(14)) }
         lateinit var dialog: AlertDialog
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val modeCardColor = Color.rgb(20, 112, 88)
-        row.addView(choiceTile("single", modeCardColor, "سنجل", "لاعب واحد") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", modeCardColor, "ملتي", "لاعبان أو أكثر") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
+        val singleCardColor = Color.rgb(16, 91, 150)
+        val multiCardColor = Color.rgb(91, 65, 157)
+        row.addView(choiceTile("single", singleCardColor, "سنجل", "لاعب واحد", 18, 12) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", multiCardColor, "ملتي", "لاعبان أو أكثر", 18, 12) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
@@ -307,14 +308,14 @@ class MainActivity : Activity() {
         val rows = parse(store.devicesJson())
         return (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("name") == deviceName }
     }
-    private fun choiceTile(icon: String, tint: Int, title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
+    private fun choiceTile(icon: String, tint: Int, title: String, subtitle: String, titleSize: Int = 21, subtitleSize: Int = 13, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
             background = shape(tint, 18).apply { setStroke(dp(2), Color.argb(230, 235, 250, 255)) }
             elevation = dp(12).toFloat(); contentDescription = title + " " + subtitle
             addView(GlowIconView(this@MainActivity, icon, Color.WHITE), LinearLayout.LayoutParams(dp(62), dp(62)))
-            addView(label(title, 21, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-            addView(label(subtitle, 13, Color.rgb(235, 255, 248), true).apply { gravity = Gravity.CENTER })
+            addView(label(title, titleSize, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+            addView(label(subtitle, subtitleSize, Color.rgb(235, 255, 248), true).apply { gravity = Gravity.CENTER })
             setOnClickListener { onClick() }
         }
     }
