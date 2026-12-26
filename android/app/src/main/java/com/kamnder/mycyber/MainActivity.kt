@@ -1115,6 +1115,15 @@ class MainActivity : Activity() {
         endCalendar.add(java.util.Calendar.MONTH, 1)
         val end = endCalendar.timeInMillis
         val monthName = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("ar")).format(month.time)
+        val todayStart = dayStart(0)
+        val todayReport = org.json.JSONObject(store.dailyReportJson(todayStart, todayStart + 24L * 60L * 60L * 1000L))
+        card {
+            addView(label("فواتير اليوم • " + dayTitle(0), 17, white, true))
+            addView(label(money(todayReport.optLong("net")), 30, accent, true))
+            addView(label("إجمالي الإيرادات: " + money(todayReport.optLong("totalIncome")), 14, muted))
+            addView(label("المصروفات: " + money(todayReport.optLong("expenses")) + " • عدد الفواتير: " + todayReport.optInt("sessionCount"), 13, muted))
+            addView(button("فتح فواتير اليوم", blue) { currentTab = "history"; render() })
+        }
         val report = org.json.JSONObject(store.monthlyReportJson(start, end))
         val sessionsIncome = report.optLong("sessionIncome")
         val drinksIncome = report.optLong("drinkIncome")
