@@ -9,8 +9,8 @@ import android.graphics.RectF
 import android.view.View
 
 /** Native vector-style neon icon with a restrained colored halo. */
-class GlowIconView(context: Context, private val kind: String) : View(context) {
-    private val color = when {
+class GlowIconView(context: Context, private val kind: String, tint: Int? = null) : View(context) {
+    private val color = tint ?: when {
         kind.startsWith("drink") -> listOf(
             Color.rgb(45, 190, 255), Color.rgb(255, 104, 130), Color.rgb(255, 177, 74),
             Color.rgb(82, 220, 160), Color.rgb(174, 125, 255), Color.rgb(255, 128, 205)
