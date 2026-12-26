@@ -298,8 +298,8 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val singleCardColor = Color.rgb(16, 91, 150)
         val multiCardColor = Color.rgb(91, 65, 157)
-        row.addView(choiceTile("single", singleCardColor, "سنجل", "لاعب واحد", 18, 12) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", multiCardColor, "ملتي", "لاعبان أو أكثر", 18, 12) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("single", singleCardColor, "سنجل", "لاعب واحد", 17, 11) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(164), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", multiCardColor, "ملتي", "لاعبان أو أكثر", 17, 11) { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(164), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
@@ -310,12 +310,12 @@ class MainActivity : Activity() {
     }
     private fun choiceTile(icon: String, tint: Int, title: String, subtitle: String, titleSize: Int = 21, subtitleSize: Int = 13, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), dp(8))
             background = shape(tint, 18).apply { setStroke(dp(2), Color.argb(230, 235, 250, 255)) }
             elevation = dp(12).toFloat(); contentDescription = title + " " + subtitle
-            addView(GlowIconView(this@MainActivity, icon, Color.WHITE), LinearLayout.LayoutParams(dp(62), dp(62)))
-            addView(label(title, titleSize, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-            addView(label(subtitle, subtitleSize, Color.rgb(235, 255, 248), true).apply { gravity = Gravity.CENTER })
+            addView(GlowIconView(this@MainActivity, icon, Color.WHITE), LinearLayout.LayoutParams(dp(54), dp(54)))
+            addView(label(title, titleSize, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
+            addView(label(subtitle, subtitleSize, Color.rgb(235, 255, 248), true).apply { gravity = Gravity.CENTER; maxLines = 2; includeFontPadding = false })
             setOnClickListener { onClick() }
         }
     }
@@ -330,8 +330,8 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(10)) }
         box.addView(label("سعر الساعة: " + money(rate), 14, accent, true))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("timer", accent, "وقت محدد", "اختيار مدة الجلسة") { dialog.dismiss(); showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("open", orange, "وقت مفتوح", "بدون مؤقت") { dialog.dismiss(); startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(8) })
+        row.addView(choiceTile("timer", accent, "وقت محدد", "اختيار مدة الجلسة", 17, 11) { dialog.dismiss(); showFixedDurationDialog(deviceName, playMode, rate) }, LinearLayout.LayoutParams(0, dp(142), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("open", orange, "وقت مفتوح", "بدون مؤقت", 17, 11) { dialog.dismiss(); startConfiguredSession(deviceName, null, rate, playMode) }, LinearLayout.LayoutParams(0, dp(142), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         val captions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         captions.addView(label("وقت محدد", 12, white, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
