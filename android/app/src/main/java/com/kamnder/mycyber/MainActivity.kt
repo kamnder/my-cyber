@@ -266,17 +266,17 @@ class MainActivity : Activity() {
             head.addView(label(name, 13, white, true).apply { gravity = Gravity.CENTER })
             tile.addView(head)
             val gauge = SessionGaugeView(this).apply { showSession(name, session?.startedAt, session?.endsAt) }
-            tile.addView(gauge, LinearLayout.LayoutParams(-1, dp(100)))
+            tile.addView(gauge, LinearLayout.LayoutParams(-1, dp(132)))
             tile.addView(label(if (session == null) "متاح" else if (session.endsAt == null) "OPEN" else "نشط",
                 12, if (session == null) accent else orange, true).apply { gravity = Gravity.CENTER })
             tile.setOnClickListener { editLocalDeviceDialog(name, type) }
             val counterColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            counterColumn.addView(tile, LinearLayout.LayoutParams(-1, dp(154)))
+            counterColumn.addView(tile, LinearLayout.LayoutParams(-1, dp(206)))
             counterColumn.addView(button(if (session == null) "بدء الجلسة" else "إدارة الجلسة", if (session == null) Color.rgb(24, 164, 92) else blue) {
                 showCounterDialog(name, type)
             }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6) })
             val params = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f))
-                .apply { width = 0; height = dp(214); setMargins(dp(6), dp(6), dp(6), dp(6)) }
+                .apply { width = 0; height = dp(274); setMargins(dp(6), dp(6), dp(6), dp(6)) }
             grid.addView(counterColumn, params)
         }
         if (devices.length() == 0) card { addView(label("لا توجد عدادات بعد. أضف أول عداد للبدء.", 14, muted)) }
@@ -296,8 +296,9 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(18), dp(18), dp(14)) }
         lateinit var dialog: AlertDialog
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(choiceTile("single", accent, "سنجل", "لاعب واحد") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
-        row.addView(choiceTile("multi", accent, "ملتي", "لاعبان أو أكثر") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
+        val modeCardColor = Color.rgb(20, 112, 88)
+        row.addView(choiceTile("single", modeCardColor, "سنجل", "لاعب واحد") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "single") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginEnd = dp(8) })
+        row.addView(choiceTile("multi", modeCardColor, "ملتي", "لاعبان أو أكثر") { dialog.dismiss(); showDurationChoiceDialog(deviceName, "multi") }, LinearLayout.LayoutParams(0, dp(146), 1f).apply { marginStart = dp(8) })
         box.addView(row)
         dialog = AlertDialog.Builder(this).setTitle(deviceName).setView(box).setNegativeButton("إغلاق", null).create()
         dialog.setOnShowListener { applyDarkDialog(dialog) }; dialog.show()
@@ -311,9 +312,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
             background = shape(tint, 18).apply { setStroke(dp(2), Color.argb(230, 235, 250, 255)) }
             elevation = dp(12).toFloat(); contentDescription = title + " " + subtitle
-            addView(GlowIconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(62), dp(62)))
-            addView(label(title, 21, Color.rgb(8, 20, 34), true).apply { gravity = Gravity.CENTER })
-            addView(label(subtitle, 13, Color.rgb(15, 29, 46), true).apply { gravity = Gravity.CENTER })
+            addView(GlowIconView(this@MainActivity, icon, Color.WHITE), LinearLayout.LayoutParams(dp(62), dp(62)))
+            addView(label(title, 21, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+            addView(label(subtitle, 13, Color.rgb(235, 255, 248), true).apply { gravity = Gravity.CENTER })
             setOnClickListener { onClick() }
         }
     }
