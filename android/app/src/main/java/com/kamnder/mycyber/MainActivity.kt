@@ -537,9 +537,11 @@ class MainActivity : Activity() {
             (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == sessionId }
         } ?: return
         val orders = parse(store.sessionDrinkOrdersJson(sessionId))
+        val inventoryOrders = parse(store.sessionInventoryOrdersJson(sessionId))
         val total = row.optLong("amountPiasters")
         val drinksTotal = (0 until orders.length()).sumOf { orders.getJSONObject(it).optLong("totalPiasters") }
-        val sessionTotal = (total - drinksTotal).coerceAtLeast(0L)
+        val inventoryTotal = (0 until inventoryOrders.length()).sumOf { inventoryOrders.getJSONObject(it).optLong("totalPiasters") }
+        val sessionTotal = (total - drinksTotal - inventoryTotal).coerceAtLeast(0L)
         val started = row.optLong("startedAt")
         val ended = row.optLong("endedAt", System.currentTimeMillis())
         val minutes = (ended - started).coerceAtLeast(0L) / 60_000L
@@ -573,6 +575,14 @@ class MainActivity : Activity() {
             box.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
         box.addView(label("إجمالي المشروبات: " + money(drinksTotal), 13, blue, true))
+        box.addView(label("أصناف المخزون", 15, violet, true))
+        if (inventoryOrders.length() == 0) box.addView(label("لا توجد أصناف من المخزون في هذه الفاتورة.", 12, muted))
+        for (i in 0 until inventoryOrders.length()) {
+            val item = inventoryOrders.getJSONObject(i)
+            box.addView(label(item.optString("itemName") + " × " + item.optInt("quantity") +
+                " • " + money(item.optLong("unitPricePiasters")) + " = " + money(item.optLong("totalPiasters")), 12, white))
+        }
+        box.addView(label("إجمالي المخزون: " + money(inventoryTotal), 13, violet, true))
         box.addView(label("الإجمالي النهائي: " + money(total), 21, orange, true))
         val invoiceDialog = AlertDialog.Builder(this).setTitle("فاتورة " + row.optString("deviceName"))
             .setView(ScrollView(this).apply { setBackgroundColor(Color.rgb(18,25,45)); addView(box) })
@@ -876,6 +886,7 @@ class MainActivity : Activity() {
         val drinks = parse(store.drinksJson())
         if (drinks.length() == 0) {
             box.addView(label("أضف المشروبات من قسم المشروبات أولاً.", 11, muted))
+            box.addView(inventorySessionControls(sessionId))
             return box
         }
         var selectedDrinkIndex = 0
@@ -935,16 +946,68 @@ class MainActivity : Activity() {
                 render()
             }.onFailure { toast(it.message ?: "تعذر إضافة المشروب للجلسة.") }
         })
+        box.addView(inventorySessionControls(sessionId))
         return box
     }
+
+    private fun inventorySessionControls(sessionId: String): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label("إضافة صنف من المخزون إلى الفاتورة", 13, violet, true))
+        val items = parse(store.inventoryJson())
+        if (items.length() == 0) {
+            box.addView(label("المخزون فارغ. أضف الأصناف من قسم المخزون أولاً.", 11, muted))
+            return box
+        }
+        val available = (0 until items.length()).map { items.getJSONObject(it) }
+            .filter { it.optInt("quantity") > 0 }
+        if (available.isEmpty()) {
+            box.addView(label("لا توجد كميات متاحة حالياً في المخزون.", 11, danger))
+            return box
+        }
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                available.map { it.optString("name") + " • " + money(it.optLong("pricePiasters")) + " • المتاح " + it.optInt("quantity") })
+        }
+        var quantity = 1
+        val quantityLabel = label("1", 22, white, true).apply { gravity = Gravity.CENTER }
+        val quantityRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        quantityRow.addView(button("−", danger) { quantity = (quantity - 1).coerceAtLeast(1); quantityLabel.text = quantity.toString() },
+            LinearLayout.LayoutParams(dp(58), dp(44)))
+        quantityRow.addView(quantityLabel, LinearLayout.LayoutParams(dp(76), dp(44)))
+        quantityRow.addView(button("+", accent) {
+            val max = available.getOrNull(picker.selectedItemPosition)?.optInt("quantity") ?: 1
+            quantity = (quantity + 1).coerceAtMost(max.coerceAtLeast(1))
+            quantityLabel.text = quantity.toString()
+        }, LinearLayout.LayoutParams(dp(58), dp(44)))
+        box.addView(picker); box.addView(quantityRow)
+        box.addView(button("＋ إضافة الصنف للفاتورة", violet) {
+            val item = available.getOrNull(picker.selectedItemPosition) ?: return@button
+            runCatching {
+                val total = store.orderInventoryItem(item.optString("id"), quantity, sessionId)
+                toast("تمت إضافة الصنف وخصم الكمية من المخزون: " + money(total))
+                render()
+            }.onFailure { toast(it.message ?: "تعذرت إضافة الصنف.") }
+        })
+        return box
+    }
+
     private fun sessionInvoiceLines(sessionId: String): LinearLayout {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val orders = parse(store.sessionDrinkOrdersJson(sessionId))
+        val inventoryOrders = parse(store.sessionInventoryOrdersJson(sessionId))
         if (orders.length() > 0) {
             box.addView(label("تفاصيل المشروبات في الفاتورة", 12, blue, true))
             for (i in 0 until orders.length()) {
                 val item = orders.getJSONObject(i)
                 box.addView(label("${item.optString("drinkName")} × ${item.optInt("quantity")} = ${money(item.optLong("totalPiasters"))}", 12, muted))
+            }
+        }
+        if (inventoryOrders.length() > 0) {
+            box.addView(label("أصناف المخزون", 12, violet, true))
+            for (i in 0 until inventoryOrders.length()) {
+                val item = inventoryOrders.getJSONObject(i)
+                box.addView(label(item.optString("itemName") + " × " + item.optInt("quantity") +
+                    " = " + money(item.optLong("totalPiasters")), 12, muted))
             }
         }
         return box
