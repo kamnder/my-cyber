@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         navButtons.clear()
         listOf(Triple("الرئيسية", "home", "home"), Triple("الجلسات", "sessions", "timer"),
             Triple("الأجهزة", "devices", "device"), Triple("المشروبات", "drinks", "drink"),
-            Triple("الفواتير", "history", "invoice"), Triple("المصروفات", "expenses", "invoice"),
+            Triple("المخزون", "inventory", "inventory"), Triple("الفواتير", "history", "invoice"), Triple("المصروفات", "expenses", "invoice"),
             Triple("الإحصائيات", "stats", "stats"), Triple("الموظفون", "employees", "employees"), Triple("الإعدادات", "settings", "settings"))
             .forEach { (title, key, iconKind) ->
                 val tile = LinearLayout(this).apply {
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
                     setPadding(dp(3), dp(7), dp(3), dp(6))
                     val navColors = listOf(Color.rgb(16, 91, 150), Color.rgb(20, 112, 105), Color.rgb(91, 65, 157),
                         Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
-                        Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
+                        Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130), Color.rgb(125, 55, 145))
                     val navIndex = navButtons.size.coerceIn(0, navColors.lastIndex)
                     background = shape(navColors[navIndex], 17).apply { setStroke(dp(2), Color.argb(210, 120, 220, 255)) }
                     elevation = dp(if (currentTab == key) 11 else 6).toFloat()
@@ -166,6 +166,7 @@ class MainActivity : Activity() {
             "sessions" -> renderSessions()
             "devices" -> renderDevices()
             "drinks" -> renderDrinks()
+            "inventory" -> renderInventory()
             "history" -> renderHistory()
             "expenses" -> renderExpenses()
             "stats" -> renderStats()
@@ -610,7 +611,7 @@ class MainActivity : Activity() {
                 addView(label(tv.deviceName, 17, white, true))
                 addView(label("IP: ${tv.host}  •  منفذ محلي", 12, muted))
                 val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-                row.addView(button("إظهار", panel) { sendTv(tv, "SET_ACTIVE") }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                row.addView(button("إظهار", panel) { requestProtectedAction("screen_show_password_hash", "كلمة مرور إظهار الشاشات") { sendTv(tv, "SET_ACTIVE") } }, LinearLayout.LayoutParams(0, dp(42), 1f))
                 row.addView(button("شاشة سوداء", panel) { sendTv(tv, "SET_BLACK") }, LinearLayout.LayoutParams(0, dp(42), 1f))
                 row.addView(button("فحص", panel) { sendTv(tv, "GET_STATE") }, LinearLayout.LayoutParams(0, dp(42), 1f))
                 addView(row)
