@@ -781,6 +781,83 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderInventory() {
+        section("مخزون البضائع")
+        card {
+            addView(label("إدارة أصناف المحل", 18, white, true))
+            addView(label("كل صنف له اسم وسعر وكمية. الإضافة والتعديل والحذف محمية بكلمة مرور المخزون.", 13, muted))
+            addView(button("＋ إضافة بضاعة جديدة", accent) { inventoryItemDialog() })
+        }
+        val items = parse(store.inventoryJson())
+        if (items.length() == 0) card { addView(label("المخزون فارغ. أضف أول صنف للمحل.", 14, muted)) }
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            card {
+                addView(label(item.optString("name"), 17, white, true))
+                addView(label("السعر: " + money(item.optLong("pricePiasters")) +
+                    "  •  الكمية المتاحة: " + item.optInt("quantity"), 14,
+                    if (item.optInt("quantity") > 0) accent else danger, true))
+                val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                actions.addView(button("تعديل", blue) {
+                    inventoryItemDialog(item.optString("id"), item.optString("name"),
+                        item.optLong("pricePiasters"), item.optInt("quantity"))
+                }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
+                actions.addView(button("حذف", danger) {
+                    withInventoryPassword {
+                        runCatching {
+                            store.deleteInventoryItem(item.optString("id"))
+                            toast("تم حذف الصنف من قائمة المخزون.")
+                            render()
+                        }.onFailure { toast(it.message ?: "تعذر حذف الصنف.") }
+                    }
+                }, LinearLayout.LayoutParams(0, dp(44), 1f))
+                addView(actions)
+            }
+        }
+    }
+
+    private fun inventoryItemDialog(id: String? = null, currentName: String = "",
+        currentPrice: Long = 0L, currentQuantity: Int = 0) {
+        val name = field("اسم البضاعة")
+        val price = field("السعر بالجنيه")
+        val quantity = field("الكمية الموجودة")
+        if (id != null) {
+            name.setText(currentName)
+            price.setText(String.format(java.util.Locale.US, "%.2f", currentPrice / 100.0))
+            quantity.setText(currentQuantity.toString())
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(name); addView(price); addView(quantity)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (id == null) "إضافة بضاعة للمخزون" else "تعديل بيانات البضاعة")
+            .setView(box).setNegativeButton("إلغاء", null)
+            .setPositiveButton(if (id == null) "إضافة" else "حفظ", null).create()
+        dialog.setOnShowListener {
+            applyDarkDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val p = price.text.toString().trim().toDoubleOrNull()
+                val q = quantity.text.toString().trim().toIntOrNull()
+                if (name.text.isBlank() || p == null || p <= 0.0 || q == null || q < 0) {
+                    toast("أدخل الاسم والسعر الصحيح والكمية غير السالبة.")
+                    return@setOnClickListener
+                }
+                withInventoryPassword {
+                    runCatching {
+                        if (id == null) store.addInventoryItem(name.text.toString(), (p * 100).toLong(), q)
+                        else store.updateInventoryItem(id, name.text.toString(), (p * 100).toLong(), q)
+                        dialog.dismiss()
+                        toast(if (id == null) "تمت إضافة البضاعة للمخزون." else "تم تحديث بيانات البضاعة.")
+                        render()
+                    }.onFailure { toast(it.message ?: "تعذر حفظ بيانات المخزون.") }
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun renderDrinks() {
         section("إدارة المشروبات")
         card {
@@ -1254,20 +1331,37 @@ class MainActivity : Activity() {
         }
         val deviceCount=parse(store.devicesJson()).length()
         val drinkCount=parse(store.drinksJson()).length()
+        val inventoryCount=parse(store.inventoryJson()).length()
         val tvCount=TvLocalClient.load(this).size
         val sessionCount=parse(store.sessionsJson()).length()
         card {
             addView(label("حالة البيانات المحلية",16,white,true))
             addView(label("الأجهزة: $deviceCount",13,muted))
             addView(label("المشروبات: $drinkCount",13,muted))
+            addView(label("أصناف المخزون: $inventoryCount",13,muted))
             addView(label("الشاشات المقترنة: $tvCount",13,muted))
             addView(label("سجلات الجلسات: $sessionCount",13,muted))
             addView(label("الحفظ يتم مباشرة على الهاتف.",11,accent))
         }
         card {
             addView(label("حماية الفواتير",16,white,true))
-            addView(label("غيّر كلمة مرور حذف الفواتير. التغيير يتطلب كلمة المرور الحالية وتأكيد الجديدة.",13,muted))
-            addView(button("تغيير كلمة المرور",blue) { changeInvoicePasswordDialog() })
+            addView(label("كلمة مرور حذف الفواتير مستقلة عن كلمات المرور الأخرى.",13,muted))
+            addView(button("تغيير كلمة مرور حذف الفواتير",blue) { changeInvoicePasswordDialog() })
+        }
+        card {
+            addView(label("حماية إظهار الشاشات",16,white,true))
+            addView(label("سيُطلب إدخال كلمة المرور في كل مرة تضغط فيها على إظهار لأي شاشة.",13,muted))
+            addView(button("تغيير كلمة مرور إظهار الشاشات",violet) {
+                changeProtectedPasswordDialog("screen_show_password_hash", "تغيير كلمة مرور إظهار الشاشات")
+            })
+        }
+        card {
+            addView(label("حماية المخزون",16,white,true))
+            addView(label("إضافة صنف أو تعديل بياناته أو حذفه تتطلب كلمة مرور مستقلة عن كلمة مرور الفواتير.",13,muted))
+            addView(button("تغيير كلمة مرور المخزون",accent) {
+                changeProtectedPasswordDialog("inventory_password_hash", "تغيير كلمة مرور المخزون")
+            })
+            addView(button("فتح المخزون",violet) { currentTab="inventory"; render() })
         }
         card {
             addView(label("الشاشات الذكية",16,white,true))
@@ -1282,6 +1376,76 @@ class MainActivity : Activity() {
 
     private fun storedInvoicePasswordHash(): String =
         securityPrefs.getString("invoice_delete_password_hash", null) ?: passwordHash("omer123")
+
+    private fun storedProtectedPasswordHash(key: String): String =
+        securityPrefs.getString(key, null) ?: passwordHash("omer123")
+
+    private fun requestProtectedAction(key: String, title: String, action: () -> Unit) {
+        val password = EditText(this).apply {
+            hint = "كلمة المرور"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), 0)
+            addView(password)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("تأكيد", null).create()
+        dialog.setOnShowListener {
+            applyDarkDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (passwordHash(password.text.toString()) != storedProtectedPasswordHash(key)) {
+                    password.error = "كلمة المرور غير صحيحة"
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                action()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun withInventoryPassword(action: () -> Unit) {
+        requestProtectedAction("inventory_password_hash", "تأكيد كلمة مرور المخزون", action)
+    }
+
+    private fun changeProtectedPasswordDialog(key: String, title: String) {
+        fun passwordField(hintText: String) = EditText(this).apply {
+            hint = hintText
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val oldPassword = passwordField("كلمة المرور الحالية")
+        val newPassword = passwordField("كلمة المرور الجديدة")
+        val confirmPassword = passwordField("تأكيد كلمة المرور الجديدة")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(oldPassword); addView(newPassword); addView(confirmPassword)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setNegativeButton("إلغاء", null).setPositiveButton("حفظ", null).create()
+        dialog.setOnShowListener {
+            applyDarkDialog(dialog)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val oldValue = oldPassword.text.toString()
+                val newValue = newPassword.text.toString()
+                when {
+                    passwordHash(oldValue) != storedProtectedPasswordHash(key) -> oldPassword.error = "كلمة المرور الحالية غير صحيحة"
+                    newValue.length < 4 -> newPassword.error = "اجعل كلمة المرور 4 أحرف أو أكثر"
+                    newValue != confirmPassword.text.toString() -> confirmPassword.error = "تأكيد كلمة المرور غير مطابق"
+                    else -> {
+                        securityPrefs.edit().putString(key, passwordHash(newValue)).apply()
+                        dialog.dismiss()
+                        toast("تم تغيير كلمة المرور وحفظها على هذا الهاتف.")
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private fun changeInvoicePasswordDialog() {
         fun passwordField(hintText: String) = EditText(this).apply {
