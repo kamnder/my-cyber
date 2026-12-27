@@ -17,7 +17,7 @@ data class LocalSession(
 )
 
 class LocalStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 10) {
+    SQLiteOpenHelper(context.applicationContext, "my_cyber_local.db", null, 11) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -44,6 +44,17 @@ class LocalStore private constructor(context: Context) :
             id TEXT PRIMARY KEY NOT NULL, drink_id TEXT, drink_name TEXT NOT NULL,
             quantity INTEGER NOT NULL, unit_price_piasters INTEGER NOT NULL,
             total_piasters INTEGER NOT NULL, session_id TEXT, occurred_at INTEGER NOT NULL, shift_id TEXT)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS inventory_items (
+            id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE,
+            price_piasters INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS inventory_orders (
+            id TEXT PRIMARY KEY NOT NULL, item_id TEXT, item_name TEXT NOT NULL,
+            quantity INTEGER NOT NULL, unit_price_piasters INTEGER NOT NULL,
+            total_piasters INTEGER NOT NULL, session_id TEXT NOT NULL,
+            occurred_at INTEGER NOT NULL, shift_id TEXT)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS inventory_items_active ON inventory_items(active, name)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS inventory_orders_session ON inventory_orders(session_id)")
         db.execSQL("""CREATE TABLE IF NOT EXISTS shop_profile (
             id INTEGER PRIMARY KEY CHECK(id=1), shop_name TEXT NOT NULL DEFAULT 'MY CYBER',
             currency TEXT NOT NULL DEFAULT 'EGP')""")
@@ -310,7 +321,9 @@ class LocalStore private constructor(context: Context) :
             val sessionAmount = session.hourlyRatePiasters * elapsed / 3_600_000L
             val drinkAmount = db.rawQuery("SELECT COALESCE(SUM(total_piasters),0) FROM drink_orders WHERE session_id=?",
                 arrayOf(sessionId)).use { it.moveToFirst(); it.getLong(0) }
-            val total = sessionAmount + drinkAmount
+            val inventoryAmount = db.rawQuery("SELECT COALESCE(SUM(total_piasters),0) FROM inventory_orders WHERE session_id=?",
+                arrayOf(sessionId)).use { it.moveToFirst(); it.getLong(0) }
+            val total = sessionAmount + drinkAmount + inventoryAmount
             val changed = db.update("sessions", ContentValues().apply {
                 put("status", "finished"); put("ended_at", boundedEnd); put("amount_piasters", total)
             }, "id=? AND status='active'", arrayOf(sessionId))
@@ -330,6 +343,7 @@ class LocalStore private constructor(context: Context) :
             return JSONObject().put("id", session.id).put("deviceName", session.deviceName)
                 .put("startedAt", session.startedAt).put("endedAt", boundedEnd)
                 .put("sessionAmountPiasters", sessionAmount).put("drinkAmountPiasters", drinkAmount)
+                .put("inventoryAmountPiasters", inventoryAmount)
                 .put("amountPiasters", total).put("status", "finished")
         } finally { db.endTransaction() }
     }
@@ -444,6 +458,96 @@ class LocalStore private constructor(context: Context) :
         return out.toString()
     }
 
+    fun inventoryJson(): String {
+        val out = JSONArray()
+        readableDatabase.query("inventory_items", null, "active=1", null, null, null, "name COLLATE NOCASE ASC").use { c ->
+            while (c.moveToNext()) out.put(JSONObject()
+                .put("id", c.getString(c.getColumnIndexOrThrow("id")))
+                .put("name", c.getString(c.getColumnIndexOrThrow("name")))
+                .put("pricePiasters", c.getLong(c.getColumnIndexOrThrow("price_piasters")))
+                .put("quantity", c.getInt(c.getColumnIndexOrThrow("quantity"))))
+        }
+        return out.toString()
+    }
+
+    fun addInventoryItem(name: String, pricePiasters: Long, quantity: Int) {
+        require(name.isNotBlank()) { "اكتب اسم الصنف." }
+        require(pricePiasters > 0L) { "سعر الصنف يجب أن يكون أكبر من صفر." }
+        require(quantity >= 0) { "الكمية لا يمكن أن تكون سالبة." }
+        writableDatabase.insertOrThrow("inventory_items", null, ContentValues().apply {
+            put("id", UUID.randomUUID().toString()); put("name", name.trim())
+            put("price_piasters", pricePiasters); put("quantity", quantity)
+            put("active", 1); put("created_at", System.currentTimeMillis())
+        })
+    }
+
+    fun updateInventoryItem(id: String, name: String, pricePiasters: Long, quantity: Int) {
+        require(name.isNotBlank() && pricePiasters > 0L && quantity >= 0)
+        val changed = writableDatabase.update("inventory_items", ContentValues().apply {
+            put("name", name.trim()); put("price_piasters", pricePiasters); put("quantity", quantity)
+        }, "id=? AND active=1", arrayOf(id))
+        require(changed == 1) { "الصنف غير موجود." }
+    }
+
+    fun deleteInventoryItem(id: String) {
+        val changed = writableDatabase.update("inventory_items", ContentValues().apply { put("active", 0) },
+            "id=? AND active=1", arrayOf(id))
+        require(changed == 1) { "الصنف غير موجود." }
+    }
+
+    fun orderInventoryItem(itemId: String, quantity: Int, sessionId: String): Long {
+        require(quantity in 1..99) { "الكمية المطلوبة غير صحيحة." }
+        require(sessionId.isNotBlank()) { "اختر جلسة نشطة." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val item = db.query("inventory_items", arrayOf("name", "price_piasters", "quantity"),
+                "id=? AND active=1", arrayOf(itemId), null, null, null).use { cur ->
+                require(cur.moveToFirst()) { "الصنف غير موجود في المخزون." }
+                Triple(cur.getString(0), cur.getLong(1), cur.getInt(2))
+            }
+            require(item.third >= quantity) { "الكمية المتاحة ${item.third} فقط، لا تكفي للطلب." }
+            val shiftId = db.query("sessions", arrayOf("shift_id"), "id=? AND status='active'",
+                arrayOf(sessionId), null, null, null).use { cur ->
+                require(cur.moveToFirst()) { "الجلسة المحددة غير نشطة." }
+                if (cur.isNull(0)) null else cur.getString(0)
+            }
+            val changed = db.update("inventory_items", ContentValues().apply {
+                put("quantity", item.third - quantity)
+            }, "id=? AND active=1 AND quantity>=?", arrayOf(itemId, quantity.toString()))
+            require(changed == 1) { "تغير المخزون أثناء الطلب. حدّث القائمة وحاول مجدداً." }
+            val total = item.second * quantity
+            val now = System.currentTimeMillis()
+            db.insertOrThrow("inventory_orders", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); put("item_id", itemId); put("item_name", item.first)
+                put("quantity", quantity); put("unit_price_piasters", item.second)
+                put("total_piasters", total); put("session_id", sessionId); put("occurred_at", now)
+                if (shiftId == null) putNull("shift_id") else put("shift_id", shiftId)
+            })
+            db.insertOrThrow("ledger", null, ContentValues().apply {
+                put("id", UUID.randomUUID().toString()); put("session_id", sessionId)
+                put("kind", "drink_sale"); put("amount_piasters", total); put("occurred_at", now)
+                put("description", "مخزون: ${item.first} × $quantity")
+                if (shiftId == null) putNull("shift_id") else put("shift_id", shiftId)
+            })
+            db.setTransactionSuccessful()
+            return total
+        } finally { db.endTransaction() }
+    }
+
+    fun sessionInventoryOrdersJson(sessionId: String): String {
+        val out = JSONArray()
+        readableDatabase.query("inventory_orders", null, "session_id=?", arrayOf(sessionId),
+            null, null, "occurred_at ASC").use { c ->
+            while (c.moveToNext()) out.put(JSONObject()
+                .put("itemName", c.getString(c.getColumnIndexOrThrow("item_name")))
+                .put("quantity", c.getInt(c.getColumnIndexOrThrow("quantity")))
+                .put("unitPricePiasters", c.getLong(c.getColumnIndexOrThrow("unit_price_piasters")))
+                .put("totalPiasters", c.getLong(c.getColumnIndexOrThrow("total_piasters"))))
+        }
+        return out.toString()
+    }
+
     fun deleteInvoice(sessionId: String) = deleteInvoices(listOf(sessionId))
 
     fun deleteInvoices(sessionIds: Collection<String>) {
@@ -461,6 +565,7 @@ class LocalStore private constructor(context: Context) :
                 require(status == "finished") { "لا يمكن حذف فاتورة جلسة غير منتهية." }
                 db.delete("ledger", "session_id=?", arrayOf(sessionId))
                 db.delete("drink_orders", "session_id=?", arrayOf(sessionId))
+                db.delete("inventory_orders", "session_id=?", arrayOf(sessionId))
                 db.delete("tv_lock_queue", "session_id=?", arrayOf(sessionId))
                 val deleted = db.delete("sessions", "id=? AND status='finished'", arrayOf(sessionId))
                 require(deleted == 1) { "تعذر حذف إحدى الفواتير المحددة." }
