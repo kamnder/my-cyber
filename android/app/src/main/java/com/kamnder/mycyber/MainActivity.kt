@@ -1521,7 +1521,7 @@ class MainActivity : Activity() {
             val selected = key == currentTab
             val navColors = listOf(Color.rgb(16, 91, 150), Color.rgb(20, 112, 105), Color.rgb(91, 65, 157),
                 Color.rgb(155, 82, 30), Color.rgb(26, 113, 139), Color.rgb(145, 55, 90),
-                Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130))
+                Color.rgb(35, 105, 75), Color.rgb(95, 80, 35), Color.rgb(55, 77, 130), Color.rgb(125, 55, 145))
             val index = navButtons.keys.indexOf(key).coerceIn(0, navColors.lastIndex)
             view.background = shape(navColors[index], 17).apply { setStroke(dp(2), Color.argb(210, 120, 220, 255)) }
             view.elevation = dp(if (selected) 11 else 6).toFloat()
